@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/gestures.dart';
 import 'package:open_filex/open_filex.dart';
 
-class EmailDetailScreen extends StatelessWidget {
+class EmailDetailScreen extends StatefulWidget {
   final CleanEmail email;
   final MailAccountConfig accountConfig;
   final VoidCallback onDelete;
@@ -17,20 +17,43 @@ class EmailDetailScreen extends StatelessWidget {
     required this.onDelete,
   });
 
+  @override
+  State<EmailDetailScreen> createState() => _EmailDetailScreenState();
+}
+
+class _EmailDetailScreenState extends State<EmailDetailScreen> {
+  bool _loadingBody = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.email.isBodyLoaded) {
+      _loadBody();
+    }
+  }
+
+  Future<void> _loadBody() async {
+    setState(() => _loadingBody = true);
+    final text = await MailService.fetchBody(widget.accountConfig, widget.email.uid);
+    if (mounted) {
+      setState(() {
+        widget.email.cleanBody = text;
+        widget.email.isBodyLoaded = true;
+        _loadingBody = false;
+      });
+    }
+  }
+
   Widget _buildClickableText(String text) {
     final urlRegExp = RegExp(r'(https?://[^\s]+)');
     final matches = urlRegExp.allMatches(text);
     if (matches.isEmpty) {
       return SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.5));
     }
-
     final List<TextSpan> spans = [];
     int lastEnd = 0;
-
     for (final m in matches) {
-      if (m.start > lastEnd) {
-        spans.add(TextSpan(text: text.substring(lastEnd, m.start)));
-      }
+      if (m.start > lastEnd) spans.add(TextSpan(text: text.substring(lastEnd, m.start)));
       final url = m.group(0)!;
       spans.add(TextSpan(
         text: url,
@@ -40,12 +63,14 @@ class EmailDetailScreen extends StatelessWidget {
       lastEnd = m.end;
     }
     if (lastEnd < text.length) spans.add(TextSpan(text: text.substring(lastEnd)));
-
     return SelectableText.rich(TextSpan(style: const TextStyle(fontSize: 16, height: 1.5), children: spans));
   }
 
   @override
   Widget build(BuildContext context) {
+    final email = widget.email;
+    final accountConfig = widget.accountConfig;
+    final onDelete = widget.onDelete;
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -75,10 +100,11 @@ class EmailDetailScreen extends StatelessWidget {
             Text('Ящик: ${email.account}', style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
             const Divider(height: 24),
             Expanded(
-              child: SingleChildScrollView(
-                child: _buildClickableText(email.cleanBody),
-              ),
+              child: _loadingBody
+                  ? const Center(child: CircularProgressIndicator())
+                  : SingleChildScrollView(child: _buildClickableText(email.cleanBody)),
             ),
+
 
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
@@ -109,6 +135,8 @@ class EmailDetailScreen extends StatelessWidget {
   }
 
   void _showReplyDialog(BuildContext context) {
+    final email = widget.email;
+    final accountConfig = widget.accountConfig;
     final ctrl = TextEditingController(
       text: '\n\n--- Исходное сообщение от ${email.senderName} ---\n${email.cleanBody}',
     );
