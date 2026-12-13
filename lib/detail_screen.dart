@@ -71,6 +71,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     final email = widget.email;
     final accountConfig = widget.accountConfig;
     final onDelete = widget.onDelete;
+
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -81,7 +82,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            tooltip: 'Удалить на сервере',
+            tooltip: 'Удалить',
             onPressed: () {
               onDelete();
               Navigator.pop(context);
@@ -104,8 +105,6 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                   ? const Center(child: CircularProgressIndicator())
                   : SingleChildScrollView(child: _buildClickableText(email.cleanBody)),
             ),
-
-
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
               const Text('Вложения (нажмите, чтобы открыть):', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -127,12 +126,12 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 )).toList(),
               ),
             ],
-            ],
           ],
         ),
       ),
     );
   }
+
 
   void _showReplyDialog(BuildContext context) {
     final email = widget.email;
