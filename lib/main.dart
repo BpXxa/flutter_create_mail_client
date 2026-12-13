@@ -70,7 +70,7 @@ class _InboxScreenState extends State<InboxScreen> {
       // Сохраняем локально удаленные UID, чтобы синхронизация не вернула их из Корзины
       final deletedKeys = _allEmails.where((e) => e.isDeleted).map((e) => '${e.account}_${e.uid}').toSet();
       for (final acc in _accounts) {
-        final list = await MailService.fetchInbox(acc, limit: 25);
+        final list = await MailService.fetchHeaders(acc, limit: 100);
         for (final m in list) {
           if (deletedKeys.contains('${m.account}_${m.uid}')) m.isDeleted = true;
         }
@@ -82,6 +82,38 @@ class _InboxScreenState extends State<InboxScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)));
       }
+    } finally {
+      setState(() => _isLoading = false);
+    }
+  }
+  Future<void> _loadOlder() async {
+    if (_accounts.isEmpty || _isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final existingKeys = _allEmails.map((e) => '${e.account}_${e.uid}').toSet();
+      final List<CleanEmail> older = [];
+
+      for (final acc in _accounts) {
+        final accMails = _allEmails.where((e) => e.account == acc.email).toList();
+        if (accMails.isEmpty) continue;
+        // Находим самый маленький UID среди уже загруженных писем этого ящика
+        final minUid = accMails.map((e) => int.tryParse(e.uid) ?? 0).reduce((a, b) => a < b ? a : b);
+        if (minUid > 1) {
+          final fetched = await MailService.fetchHeaders(acc, limit: 100, beforeUid: minUid);
+          for (final m in fetched) {
+            if (!existingKeys.contains('${m.account}_${m.uid}')) older.add(m);
+          }
+        }
+      }
+      setState(() {
+        _allEmails.addAll(older);
+        _allEmails.sort((a, b) => b.date.compareTo(a.date));
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Загружено еще ${older.length} заголовков')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
     } finally {
       setState(() => _isLoading = false);
     }
@@ -227,7 +259,24 @@ class _InboxScreenState extends State<InboxScreen> {
           Expanded(
             child: visibleEmails.isEmpty
                 ? Center(child: Text(isTrash ? 'Корзина пуста' : 'Нет писем'))
-                : ListView.separated(
+                :                 : ListView.separated(
+                    itemCount: visibleEmails.length + (isTrash ? 0 : 1),
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (ctx, i) {
+                      if (i == visibleEmails.length) {
+                        return Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.history),
+                            label: const Text('Загрузить еще 100 из архива'),
+                            onPressed: _isLoading ? null : _loadOlder,
+                          ),
+                        );
+                      }
+                      return _buildEmailTile(visibleEmails[i], isTrash);
+                    },
+                  ),
+(
                     itemCount: visibleEmails.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, i) => _buildEmailTile(visibleEmails[i], isTrash),
@@ -248,7 +297,7 @@ class _InboxScreenState extends State<InboxScreen> {
           Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       ),
-      subtitle: Text('${email.subject}\n${email.cleanBody}', maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: isTrash
           ? IconButton(
               icon: const Icon(Icons.restore_from_trash),
