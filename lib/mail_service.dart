@@ -55,10 +55,12 @@ class MailService {
       }
       await client.logout();
     } catch (e) {
-      print('Ошибка IMAP (${cfg.email}): $e');
+      try { await client.logout(); } catch (_) {}
+      rethrow;
     }
     return result;
   }
+
 
     static Future<void> setFlag(MailAccountConfig cfg, String uid, String flag, {bool delete = false}) async {
     final client = ImapClient(isLogEnabled: false);
