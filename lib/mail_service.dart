@@ -18,36 +18,33 @@ class MailAccountConfig {
 }
 
 class MailService {
-  static Future<List<CleanEmail>> fetchInbox(MailAccountConfig cfg, {int limit = 20}) async {
+  // 1. Быстро качаем ТОЛЬКО заголовки и список вложений (без текстов и файлов)
+  static Future<List<CleanEmail>> fetchHeaders(MailAccountConfig cfg, {int limit = 100, int? beforeUid}) async {
     final client = ImapClient(isLogEnabled: false);
     final List<CleanEmail> result = [];
 
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
       await client.login(cfg.email, cfg.password);
-      await client.selectInbox();
+      final mailbox = await client.selectInbox();
 
-      final fetchResult = await client.fetchRecentMessages(
-        messageCount: limit,
-        criteria: 'BODY.PEEK[]',
-      );
+      FetchImapResult fetchResult;
+      if (beforeUid != null && beforeUid > 1) {
+        final start = (beforeUid - limit).clamp(1, beforeUid - 1);
+        final seq = MessageSequence.fromRange(start, beforeUid - 1);
+        fetchResult = await client.uidFetchMessages(seq, '(UID FLAGS ENVELOPE BODYSTRUCTURE)');
+      } else {
+        if (mailbox.messagesExists == 0) {
+          await client.logout();
+          return [];
+        }
+        fetchResult = await client.fetchRecentMessages(
+          messageCount: limit,
+          criteria: '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
+        );
+      }
 
       for (final msg in fetchResult.messages) {
-        var rawText = msg.decodeTextPlainPart();
-        if (rawText == null || rawText.trim().isEmpty) {
-          rawText = (msg.decodeTextHtmlPart() ?? '')
-              .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-              .replaceAll(RegExp(r'<(br|p|div|tr|li)[^>]*>', caseSensitive: false), '\n')
-              .replaceAll(RegExp(r'<[^>]*>'), ' ')
-              .replaceAll(RegExp(r'(&nbsp;|&#160;|&#8202;|&#8203;)'), ' ')
-              .replaceAll('&quot;', '"')
-              .replaceAll('&amp;', '&')
-              .replaceAll('&laquo;', '«')
-              .replaceAll('&raquo;', '»')
-              .replaceAll(RegExp(r'[ \t]+'), ' ')
-              .replaceAll(RegExp(r'\n\s*\n+'), '\n\n');
-        }
-        final plainText = rawText;
         final files = msg.findContentInfo(disposition: ContentDisposition.attachment)
             .map((info) => info.fileName ?? 'file')
             .toList();
@@ -58,10 +55,10 @@ class MailService {
           senderName: msg.from?.first.personalName ?? msg.from?.first.email ?? 'Неизвестно',
           senderEmail: msg.from?.first.email ?? '',
           subject: msg.decodeSubject() ?? '(Без темы)',
-          cleanBody: plainText.trim(),
           date: msg.decodeDate() ?? DateTime.now(),
           attachments: files,
           isRead: msg.isSeen,
+          isBodyLoaded: false,
         ));
       }
       await client.logout();
@@ -71,6 +68,43 @@ class MailService {
     }
     return result;
   }
+
+  // 2. Скачиваем и очищаем текст конкретного письма только при открытии
+  static Future<String> fetchBody(MailAccountConfig cfg, String uid) async {
+    final client = ImapClient(isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      await client.selectInbox();
+
+      final seq = MessageSequence.fromId(int.parse(uid));
+      final res = await client.uidFetchMessages(seq, 'BODY.PEEK[]');
+      await client.logout();
+
+      if (res.messages.isEmpty) return '(Письмо не найдено на сервере)';
+      final msg = res.messages.first;
+
+      var rawText = msg.decodeTextPlainPart();
+      if (rawText == null || rawText.trim().isEmpty) {
+        rawText = (msg.decodeTextHtmlPart() ?? '')
+            .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+            .replaceAll(RegExp(r'<(br|p|div|tr|li)[^>]*>', caseSensitive: false), '\n')
+            .replaceAll(RegExp(r'<[^>]*>'), ' ')
+            .replaceAll(RegExp(r'(&nbsp;|&#160;|&#8202;|&#8203;)'), ' ')
+            .replaceAll('&quot;', '"')
+            .replaceAll('&amp;', '&')
+            .replaceAll('&laquo;', '«')
+            .replaceAll('&raquo;', '»')
+            .replaceAll(RegExp(r'[ \t]+'), ' ')
+            .replaceAll(RegExp(r'\n\s*\n+'), '\n\n');
+      }
+      return rawText.trim();
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      return 'Ошибка загрузки текста: $e';
+    }
+  }
+
 
 
     static Future<void> setFlag(MailAccountConfig cfg, String uid, String flag, {bool delete = false}) async {
