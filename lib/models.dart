@@ -1,0 +1,53 @@
+class CleanEmail {
+  final String uid;
+  final String account;
+  final String senderName;
+  final String senderEmail;
+  final String subject;
+  final String cleanBody;
+  final DateTime date;
+  final List<String> attachments;
+  bool isRead;
+
+  CleanEmail({
+    required this.uid,
+    required this.account,
+    required this.senderName,
+    required this.senderEmail,
+    required this.subject,
+    required this.cleanBody,
+    required this.date,
+    this.attachments = const [],
+    this.isRead = false,
+  });
+}
+
+enum FilterField { account, senderEmail, senderName, subject, body, hasAttachments }
+
+enum FilterOperator { contains, notContains, equals, regex }
+
+class RuleCondition {
+  final FilterField field;
+  final FilterOperator operator;
+  final String value;
+
+  RuleCondition({
+    required this.field,
+    required this.operator,
+    required this.value,
+  });
+}
+
+class VirtualFolder {
+  final String id;
+  final String name;
+  final bool matchAll; // true = логика "И", false = логика "ИЛИ"
+  final List<RuleCondition> conditions;
+
+  VirtualFolder({
+    required this.id,
+    required this.name,
+    this.matchAll = true,
+    this.conditions = const [],
+  });
+}
