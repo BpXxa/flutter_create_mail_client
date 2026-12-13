@@ -35,7 +35,7 @@ class _InboxScreenState extends State<InboxScreen> {
   int _selectedFolderIdx = 0;
 
   final List<VirtualFolder> _folders = [
-    VirtualFolder(id: 'all', name: 'Все (Куча)'),
+    VirtualFolder(id: 'all', name: 'Входящие'),
     VirtualFolder(
       id: 'files',
       name: 'С файлами',
@@ -59,10 +59,7 @@ class _InboxScreenState extends State<InboxScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Ошибка: $e'),
-            duration: const Duration(seconds: 7),
-          ),
+          SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)),
         );
       }
     } finally {
@@ -70,12 +67,10 @@ class _InboxScreenState extends State<InboxScreen> {
     }
   }
 
-
   @override
-   @override
   Widget build(BuildContext context) {
     final currentFolder = _folders[_selectedFolderIdx];
-    final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder);
+    final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder, _folders);
 
     return Scaffold(
       appBar: AppBar(
@@ -88,7 +83,7 @@ class _InboxScreenState extends State<InboxScreen> {
         selectedIndex: _selectedFolderIdx,
         onDestinationSelected: (idx) {
           setState(() => _selectedFolderIdx = idx);
-          Navigator.pop(context); // Закрываем меню после выбора
+          Navigator.pop(context);
         },
         children: [
           const Padding(
@@ -96,7 +91,7 @@ class _InboxScreenState extends State<InboxScreen> {
             child: Text('Виртуальные папки', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           ),
           ..._folders.map((f) {
-            final count = RuleEngine.filterEmails(_allEmails, f).length;
+            final count = RuleEngine.filterEmails(_allEmails, f, _folders).length;
             return NavigationDrawerDestination(
               icon: const Icon(Icons.folder_outlined),
               selectedIcon: const Icon(Icons.folder),
@@ -137,6 +132,7 @@ class _InboxScreenState extends State<InboxScreen> {
         ],
       ),
       body: Column(
+
         children: [
           if (_isLoading) const LinearProgressIndicator(),
           Expanded(
