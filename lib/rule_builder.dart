@@ -16,8 +16,8 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
   bool _matchAll = true;
   final List<RuleCondition> _conditions = [];
 
-  FilterField _selectedField = FilterField.subject;
-  FilterOperator _selectedOp = FilterOperator.contains;
+  FilterField _selectedField = FilterField.senderEmail;
+  FilterOperator _selectedOp = FilterOperator.regex;
   final _valCtrl = TextEditingController();
 
   @override
@@ -26,9 +26,12 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     _nameCtrl = TextEditingController(text: widget.sourceEmail?.senderName ?? '');
   }
 
-  void _quickAdd(FilterField field, String val) {
+  // Подставляем в редактор для правки (например, чтобы заменить имя на *@domain.ru)
+  void _fillEditor(FilterField field, String val) {
     setState(() {
-      _conditions.add(RuleCondition(field: field, operator: FilterOperator.contains, value: val));
+      _selectedField = field;
+      _selectedOp = FilterOperator.regex;
+      _valCtrl.text = val;
     });
   }
 
@@ -59,13 +62,13 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
             TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Название папки', border: OutlineInputBorder())),
             if (mail != null) ...[
               const SizedBox(height: 10),
-              const Text('Взять из письма:', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const Text('Нажмите, чтобы подставить и отредактировать:', style: TextStyle(fontSize: 12, color: Colors.grey)),
               Wrap(
                 spacing: 6,
                 children: [
-                  ActionChip(label: Text('+ От: ${mail.senderEmail}'), onPressed: () => _quickAdd(FilterField.senderEmail, mail.senderEmail)),
-                  ActionChip(label: Text('+ Тема: ${mail.subject}'), onPressed: () => _quickAdd(FilterField.subject, mail.subject)),
-                  ActionChip(label: Text('+ Ящик: ${mail.account.split('@').first}'), onPressed: () => _quickAdd(FilterField.account, mail.account)),
+                  ActionChip(label: Text('От: ${mail.senderEmail}'), onPressed: () => _fillEditor(FilterField.senderEmail, mail.senderEmail)),
+                  ActionChip(label: Text('Тема: ${mail.subject}'), onPressed: () => _fillEditor(FilterField.subject, mail.subject)),
+                  ActionChip(label: Text('Ящик: ${mail.account.split('@').first}'), onPressed: () => _fillEditor(FilterField.account, mail.account)),
                 ],
               ),
             ],
@@ -88,14 +91,21 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
             ),
             Row(
               children: [
-                Expanded(child: TextField(controller: _valCtrl, decoration: const InputDecoration(hintText: 'Или введите вручную / RegEx'))),
+                Expanded(child: TextField(controller: _valCtrl, decoration: const InputDecoration(hintText: 'Напр. *@domain.ru или слово'))),
                 IconButton.filled(onPressed: _addManualCondition, icon: const Icon(Icons.add)),
               ],
             ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 6,
-              children: _conditions.map((c) => Chip(label: Text('${c.field.name}: "${c.value}"'), onDeleted: () => setState(() => _conditions.remove(c)))).toList(),
+              children: _conditions.map((c) => InputChip(
+                label: Text('${c.field.name}: "${c.value}"'),
+                onPressed: () {
+                  _fillEditor(c.field, c.value);
+                  setState(() => _conditions.remove(c));
+                },
+                onDeleted: () => setState(() => _conditions.remove(c)),
+              )).toList(),
             ),
             const SizedBox(height: 12),
             SizedBox(
