@@ -50,15 +50,26 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     setState(() => _isLoading = true);
     final List<CleanEmail> fetched = [];
-    for (final acc in _accounts) {
-      fetched.addAll(await MailService.fetchInbox(acc, limit: 25));
+    try {
+      for (final acc in _accounts) {
+        fetched.addAll(await MailService.fetchInbox(acc, limit: 25));
+      }
+      fetched.sort((a, b) => b.date.compareTo(a.date));
+      setState(() => _allEmails = fetched);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ошибка: $e'),
+            duration: const Duration(seconds: 7),
+          ),
+        );
+      }
+    } finally {
+      setState(() => _isLoading = false);
     }
-    fetched.sort((a, b) => b.date.compareTo(a.date));
-    setState(() {
-      _allEmails = fetched;
-      _isLoading = false;
-    });
   }
+
 
   @override
   Widget build(BuildContext context) {
