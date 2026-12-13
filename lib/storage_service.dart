@@ -24,26 +24,30 @@ class StorageService {
     }).toList();
   }
 
-  static Future<void> saveFolders(List<VirtualFolder> folders) async {
+   static Future<void> saveFolders(List<VirtualFolder> folders) async {
     final prefs = await SharedPreferences.getInstance();
-    final custom = folders.where((f) => f.id != 'all').toList();
+    final custom = folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
     await prefs.setStringList(_fldKey, custom.map((f) => jsonEncode(f.toJson())).toList());
   }
 
   static Future<List<VirtualFolder>> loadFolders() async {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_fldKey);
+    final trashFolder = VirtualFolder(id: 'trash', name: 'Корзина');
+
     if (data == null) {
       return [
         VirtualFolder(id: 'all', name: 'Входящие'),
         VirtualFolder(id: 'files', name: 'С файлами', conditions: [
           RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true'),
         ]),
+        trashFolder,
       ];
     }
     return [
       VirtualFolder(id: 'all', name: 'Входящие'),
       ...data.map((s) => VirtualFolder.fromJson(jsonDecode(s))),
+      trashFolder,
     ];
   }
 }
