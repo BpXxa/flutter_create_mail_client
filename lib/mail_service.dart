@@ -1,5 +1,7 @@
 import 'package:enough_mail/enough_mail.dart';
 import 'models.dart';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 
 class MailAccountConfig {
   final String email;
@@ -111,5 +113,38 @@ class MailService {
       return false;
     }
   }
+    static Future<String?> downloadAttachment(MailAccountConfig cfg, String uid, String fileName) async {
+    final client = ImapClient(isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      await client.selectInbox();
+
+      final seq = MessageSequence.fromId(int.parse(uid));
+      final fetchRes = await client.uidFetchMessages(seq, 'BODY.PEEK[]');
+      if (fetchRes.messages.isEmpty) return null;
+
+      final msg = fetchRes.messages.first;
+      final parts = msg.findContentInfo(disposition: ContentDisposition.attachment);
+      for (final info in parts) {
+        if ((info.fileName ?? 'file') == fileName) {
+          final part = msg.getPart(info.fetchId);
+          final bytes = part?.decodeContentBinary();
+          if (bytes != null) {
+            final dir = await getTemporaryDirectory();
+            final file = File('${dir.path}/$fileName');
+            await file.writeAsBytes(bytes);
+            await client.logout();
+            return file.path;
+          }
+        }
+      }
+      await client.logout();
+    } catch (e) {
+      print('Ошибка скачивания вложения: $e');
+    }
+    return null;
+  }
+
 }
 
