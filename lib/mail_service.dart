@@ -31,12 +31,21 @@ class MailService {
       );
 
       for (final msg in fetchResult.messages) {
-        final plainText = msg.decodeTextPlainPart() ??
-            (msg.decodeTextHtmlPart() ?? '')
-                .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
-                .replaceAll(RegExp(r'<[^>]*>'), ' ')
-                .replaceAll(RegExp(r'\s+'), ' ');
-
+        var rawText = msg.decodeTextPlainPart();
+        if (rawText == null || rawText.trim().isEmpty) {
+          rawText = (msg.decodeTextHtmlPart() ?? '')
+              .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+              .replaceAll(RegExp(r'<(br|p|div|tr|li)[^>]*>', caseSensitive: false), '\n')
+              .replaceAll(RegExp(r'<[^>]*>'), ' ')
+              .replaceAll(RegExp(r'(&nbsp;|&#160;|&#8202;|&#8203;)'), ' ')
+              .replaceAll('&quot;', '"')
+              .replaceAll('&amp;', '&')
+              .replaceAll('&laquo;', '«')
+              .replaceAll('&raquo;', '»')
+              .replaceAll(RegExp(r'[ \t]+'), ' ')
+              .replaceAll(RegExp(r'\n\s*\n+'), '\n\n');
+        }
+        final plainText = rawText;
         final files = msg.findContentInfo(disposition: ContentDisposition.attachment)
             .map((info) => info.fileName ?? 'file')
             .toList();
