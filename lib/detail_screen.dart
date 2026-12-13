@@ -3,6 +3,7 @@ import 'models.dart';
 import 'mail_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/gestures.dart';
+import 'package:open_filex/open_filex.dart';
 
 class EmailDetailScreen extends StatelessWidget {
   final CleanEmail email;
@@ -81,12 +82,25 @@ class EmailDetailScreen extends StatelessWidget {
 
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
-              const Text('Вложения:', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text('Вложения (нажмите, чтобы открыть):', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
-                children: email.attachments.map((f) => Chip(label: Text(f))).toList(),
+                children: email.attachments.map((f) => ActionChip(
+                  avatar: const Icon(Icons.download, size: 18),
+                  label: Text(f),
+                  onPressed: () async {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Скачивание $f...')));
+                    final path = await MailService.downloadAttachment(accountConfig, email.uid, f);
+                    if (path != null) {
+                      await OpenFilex.open(path);
+                    } else if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось скачать файл')));
+                    }
+                  },
+                )).toList(),
               ),
+            ],
             ],
           ],
         ),
