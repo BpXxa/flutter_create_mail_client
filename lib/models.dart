@@ -8,6 +8,7 @@ class CleanEmail {
   final DateTime date;
   final List<String> attachments;
   bool isRead;
+  bool isDeleted; // Метка локальной Корзины
 
   CleanEmail({
     required this.uid,
@@ -19,8 +20,10 @@ class CleanEmail {
     required this.date,
     this.attachments = const [],
     this.isRead = false,
+    this.isDeleted = false,
   });
 }
+
 
 enum FilterField { account, senderEmail, senderName, subject, body, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
