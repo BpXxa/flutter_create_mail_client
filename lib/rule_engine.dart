@@ -1,9 +1,14 @@
 import 'models.dart';
 
 class RuleEngine {
-  static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder folder) {
-    if (folder.conditions.isEmpty) return all;
-    return all.where((email) => _matchesFolder(email, folder)).toList();
+  // Теперь передаем список ВСЕХ папок, чтобы "Входящие" (all) скрывали разобранное
+  static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
+    if (targetFolder.id == 'all') {
+      final customFolders = allFolders.where((f) => f.id != 'all' && f.conditions.isNotEmpty).toList();
+      return all.where((email) => !customFolders.any((f) => _matchesFolder(email, f))).toList();
+    }
+    if (targetFolder.conditions.isEmpty) return all;
+    return all.where((email) => _matchesFolder(email, targetFolder)).toList();
   }
 
   static bool _matchesFolder(CleanEmail email, VirtualFolder folder) {
@@ -32,11 +37,22 @@ class RuleEngine {
     final tLow = target.toLowerCase();
     final vLow = cond.value.toLowerCase();
 
+    if (cond.operator == FilterOperator.regex) {
+      // Поддержка привычной маски *@domain.ru
+      final pattern = cond.value.startsWith('*') ? '.${cond.value}' : cond.value;
+      try {
+        return RegExp(pattern, caseSensitive: false).hasMatch(target);
+      } catch (_) {
+        return false;
+      }
+    }
+
     return switch (cond.operator) {
       FilterOperator.contains => tLow.contains(vLow),
       FilterOperator.notContains => !tLow.contains(vLow),
       FilterOperator.equals => tLow == vLow,
-      FilterOperator.regex => RegExp(cond.value, caseSensitive: false).hasMatch(target),
+      _ => false,
     };
   }
 }
+
