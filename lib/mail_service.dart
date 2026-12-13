@@ -32,7 +32,6 @@ class MailService {
 
       for (final msg in fetchResult.messages) {
         final plainText = msg.decodeTextPlainPart() ??
-                   final plainText = msg.decodeTextPlainPart() ??
             (msg.decodeTextHtmlPart() ?? '')
                 .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
                 .replaceAll(RegExp(r'<[^>]*>'), ' ')
@@ -60,6 +59,7 @@ class MailService {
     }
     return result;
   }
+
     static Future<void> setFlag(MailAccountConfig cfg, String uid, String flag, {bool delete = false}) async {
     final client = ImapClient(isLogEnabled: false);
     try {
