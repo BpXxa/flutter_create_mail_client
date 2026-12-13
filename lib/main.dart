@@ -276,11 +276,6 @@ class _InboxScreenState extends State<InboxScreen> {
                       return _buildEmailTile(visibleEmails[i], isTrash);
                     },
                   ),
-(
-                    itemCount: visibleEmails.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (ctx, i) => _buildEmailTile(visibleEmails[i], isTrash),
-                  ),
           ),
         ],
       ),
