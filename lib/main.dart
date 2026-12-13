@@ -259,7 +259,7 @@ class _InboxScreenState extends State<InboxScreen> {
           Expanded(
             child: visibleEmails.isEmpty
                 ? Center(child: Text(isTrash ? 'Корзина пуста' : 'Нет писем'))
-                :                 : ListView.separated(
+                : ListView.separated(
                     itemCount: visibleEmails.length + (isTrash ? 0 : 1),
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (ctx, i) {
