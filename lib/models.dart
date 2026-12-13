@@ -10,6 +10,8 @@ class CleanEmail {
   bool isRead;
   bool isDeleted;
   bool isBodyLoaded;
+  String? manualFolderId;
+  DateTime? folderAssignedAt;
 
   CleanEmail({
     required this.uid,
@@ -23,10 +25,10 @@ class CleanEmail {
     this.isRead = false,
     this.isDeleted = false,
     this.isBodyLoaded = false,
+    this.manualFolderId,
+    this.folderAssignedAt,
   });
 }
-
-
 
 enum FilterField { account, senderEmail, senderName, subject, body, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
