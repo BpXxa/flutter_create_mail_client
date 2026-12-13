@@ -56,3 +56,45 @@ class MailService {
     }
     return result;
   }
+    static Future<void> setFlag(MailAccountConfig cfg, String uid, String flag, {bool delete = false}) async {
+    final client = ImapClient(isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      await client.selectInbox();
+
+      final seq = MessageSequence.fromId(int.parse(uid));
+      await client.uidStore(seq, [flag], action: StoreAction.add);
+      if (delete) await client.expunge();
+
+      await client.logout();
+    } catch (e) {
+      print('Ошибка флага IMAP: $e');
+    }
+  }
+
+  static Future<bool> sendReply(MailAccountConfig cfg, String to, String subject, String body) async {
+    final client = SmtpClient('clean_mail_client', isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.smtpHost, 465, isSecure: true);
+      await client.ehlo();
+      await client.login(cfg.email, cfg.password);
+
+      final builder = MessageBuilder.prepareMultipartAlternativeMessage(
+        plainText: body,
+        htmlText: body.replaceAll('\n', '<br>'),
+      )
+        ..from = [MailAddress('', cfg.email)]
+        ..to = [MailAddress('', to)]
+        ..subject = subject.startsWith('Re:') ? subject : 'Re: $subject';
+
+      await client.sendMessage(builder.buildMimeMessage());
+      await client.quit();
+      return true;
+    } catch (e) {
+      print('Ошибка SMTP: $e');
+      return false;
+    }
+  }
+}
+
