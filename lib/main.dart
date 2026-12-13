@@ -72,53 +72,76 @@ class _InboxScreenState extends State<InboxScreen> {
 
 
   @override
+   @override
   Widget build(BuildContext context) {
     final currentFolder = _folders[_selectedFolderIdx];
     final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Почта', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(currentFolder.name, style: const TextStyle(fontWeight: FontWeight.bold)),
         actions: [
-          IconButton(icon: const Icon(Icons.person_add_alt_1), onPressed: _showAddAccountDialog),
-          IconButton(
-            icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: () => showModalBottomSheet(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => RuleBuilderSheet(onSave: (f) => setState(() => _folders.add(f))),
-            ),
+          IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
+        ],
+      ),
+      drawer: NavigationDrawer(
+        selectedIndex: _selectedFolderIdx,
+        onDestinationSelected: (idx) {
+          setState(() => _selectedFolderIdx = idx);
+          Navigator.pop(context); // Закрываем меню после выбора
+        },
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(28, 16, 16, 10),
+            child: Text('Виртуальные папки', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           ),
-          IconButton(icon: const Icon(Icons.sync), onPressed: _syncAll),
+          ..._folders.map((f) {
+            final count = RuleEngine.filterEmails(_allEmails, f).length;
+            return NavigationDrawerDestination(
+              icon: const Icon(Icons.folder_outlined),
+              selectedIcon: const Icon(Icons.folder),
+              label: Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: Text(f.name, overflow: TextOverflow.ellipsis)),
+                    Text('$count', style: const TextStyle(color: Colors.grey)),
+                  ],
+                ),
+              ),
+            );
+          }),
+          const Divider(indent: 28, endIndent: 28),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 28),
+            leading: const Icon(Icons.create_new_folder_outlined),
+            title: const Text('Новая папка'),
+            onTap: () {
+              Navigator.pop(context);
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => RuleBuilderSheet(onSave: (f) => setState(() => _folders.add(f))),
+              );
+            },
+          ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 28),
+            leading: const Icon(Icons.person_add_alt_1),
+            title: const Text('Добавить ящик'),
+            onTap: () {
+              Navigator.pop(context);
+              _showAddAccountDialog();
+            },
+          ),
         ],
       ),
       body: Column(
         children: [
           if (_isLoading) const LinearProgressIndicator(),
-          SizedBox(
-            height: 50,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: _folders.length,
-              itemBuilder: (ctx, i) {
-                final f = _folders[i];
-                final count = RuleEngine.filterEmails(_allEmails, f).length;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${f.name} ($count)'),
-                    selected: i == _selectedFolderIdx,
-                    onSelected: (_) => setState(() => _selectedFolderIdx = i),
-                  ),
-                );
-              },
-            ),
-          ),
-          const Divider(height: 1),
           Expanded(
             child: visibleEmails.isEmpty
-                ? const Center(child: Text('Нет писем. Нажмите иконку ящика сверху, чтобы добавить аккаунт.'))
+                ? const Center(child: Text('Нет писем. Откройте меню слева, чтобы добавить ящик.'))
                 : ListView.separated(
                     itemCount: visibleEmails.length,
                     separatorBuilder: (_, __) => const Divider(height: 1),
@@ -129,6 +152,7 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
   }
+
 
   Widget _buildEmailTile(CleanEmail email) {
     final accCfg = _accounts.firstWhere((a) => a.email == email.account);
