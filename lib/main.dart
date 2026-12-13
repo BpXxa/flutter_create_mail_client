@@ -172,7 +172,16 @@ class _InboxScreenState extends State<InboxScreen> {
           ],
         ),
         subtitle: Text('${email.subject}\n${email.cleanBody}', maxLines: 2, overflow: TextOverflow.ellipsis),
+        onLongPress: () => showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          builder: (_) => RuleBuilderSheet(
+            sourceEmail: email,
+            onSave: (f) => setState(() => _folders.add(f)),
+          ),
+        ),
         onTap: () {
+
           if (!email.isRead) {
             setState(() => email.isRead = true);
             MailService.setFlag(accCfg, email.uid, r'\Seen');
