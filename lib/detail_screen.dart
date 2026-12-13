@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'models.dart';
 import 'mail_service.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/gestures.dart';
 
 class EmailDetailScreen extends StatelessWidget {
   final CleanEmail email;
@@ -13,6 +15,33 @@ class EmailDetailScreen extends StatelessWidget {
     required this.accountConfig,
     required this.onDelete,
   });
+
+  Widget _buildClickableText(String text) {
+    final urlRegExp = RegExp(r'(https?://[^\s]+)');
+    final matches = urlRegExp.allMatches(text);
+    if (matches.isEmpty) {
+      return SelectableText(text, style: const TextStyle(fontSize: 16, height: 1.5));
+    }
+
+    final List<TextSpan> spans = [];
+    int lastEnd = 0;
+
+    for (final m in matches) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, m.start)));
+      }
+      final url = m.group(0)!;
+      spans.add(TextSpan(
+        text: url,
+        style: const TextStyle(color: Colors.lightBlueAccent, decoration: TextDecoration.underline),
+        recognizer: TapGestureRecognizer()..onTap = () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+      ));
+      lastEnd = m.end;
+    }
+    if (lastEnd < text.length) spans.add(TextSpan(text: text.substring(lastEnd)));
+
+    return SelectableText.rich(TextSpan(style: const TextStyle(fontSize: 16, height: 1.5), children: spans));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +75,7 @@ class EmailDetailScreen extends StatelessWidget {
             const Divider(height: 24),
             Expanded(
               child: SingleChildScrollView(
-                child: SelectableText(email.cleanBody, style: const TextStyle(fontSize: 16, height: 1.5)),
+                child: _buildClickableText(email.cleanBody),
               ),
             ),
 
