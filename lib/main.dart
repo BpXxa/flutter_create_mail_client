@@ -174,8 +174,8 @@ class _InboxScreenState extends State<InboxScreen> {
             onPressed: () {
               final mail = emailCtrl.text.trim();
               final domain = mail.split('@').last.toLowerCase();
-              final imap = domain.contains('yandex') ? 'imap.yandex.ru' : domain.contains('mail.ru') ? 'imap.mail.ru' : 'https://gmail.com';
-              final smtp = domain.contains('yandex') ? 'smtp.yandex.ru' : domain.contains('mail.ru') ? 'smtp.mail.ru' : 'https://gmail.com';
+              final imap = domain.contains('yandex') ? 'imap.yandex.ru' : domain.contains('mail.ru') ? 'imap.mail.ru' : 'imap.' + 'gmail.com';
+              final smtp = domain.contains('yandex') ? 'smtp.yandex.ru' : domain.contains('mail.ru') ? 'smtp.mail.ru' : 'smtp.' + 'gmail.com';
               _accounts.add(MailAccountConfig(email: mail, password: passCtrl.text.trim(), imapHost: imap, smtpHost: smtp));
               Navigator.pop(ctx);
               _syncAll();
