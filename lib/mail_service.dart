@@ -32,7 +32,11 @@ class MailService {
 
       for (final msg in fetchResult.messages) {
         final plainText = msg.decodeTextPlainPart() ??
-            HtmlToPlainTextConverter.convert(msg.decodeTextHtmlPart() ?? '');
+                   final plainText = msg.decodeTextPlainPart() ??
+            (msg.decodeTextHtmlPart() ?? '')
+                .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+                .replaceAll(RegExp(r'<[^>]*>'), ' ')
+                .replaceAll(RegExp(r'\s+'), ' ');
 
         final files = msg.findContentInfo(disposition: ContentDisposition.attachment)
             .map((info) => info.fileName ?? 'file')
