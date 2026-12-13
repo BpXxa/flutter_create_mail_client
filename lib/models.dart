@@ -4,11 +4,12 @@ class CleanEmail {
   final String senderName;
   final String senderEmail;
   final String subject;
-  final String cleanBody;
+  String cleanBody;
   final DateTime date;
   final List<String> attachments;
   bool isRead;
-  bool isDeleted; // Метка локальной Корзины
+  bool isDeleted;
+  bool isBodyLoaded;
 
   CleanEmail({
     required this.uid,
@@ -16,13 +17,15 @@ class CleanEmail {
     required this.senderName,
     required this.senderEmail,
     required this.subject,
-    required this.cleanBody,
+    this.cleanBody = '',
     required this.date,
     this.attachments = const [],
     this.isRead = false,
     this.isDeleted = false,
+    this.isBodyLoaded = false,
   });
 }
+
 
 
 enum FilterField { account, senderEmail, senderName, subject, body, hasAttachments }
