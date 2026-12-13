@@ -78,7 +78,7 @@ class MailService {
     try {
       await client.connectToServer(cfg.smtpHost, 465, isSecure: true);
       await client.ehlo();
-      await client.login(cfg.email, cfg.password);
+      await client.authenticate(cfg.email, cfg.password, AuthMechanism.plain);
 
       final builder = MessageBuilder.prepareMultipartAlternativeMessage(
         plainText: body,
