@@ -1,15 +1,23 @@
 import 'models.dart';
 
 class RuleEngine {
-  // Теперь передаем список ВСЕХ папок, чтобы "Входящие" (all) скрывали разобранное
   static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
-    if (targetFolder.id == 'all') {
-      final customFolders = allFolders.where((f) => f.id != 'all' && f.conditions.isNotEmpty).toList();
-      return all.where((email) => !customFolders.any((f) => _matchesFolder(email, f))).toList();
+    // Если открыта Корзина — показываем только локально удаленные письма
+    if (targetFolder.id == 'trash') {
+      return all.where((e) => e.isDeleted).toList();
     }
-    if (targetFolder.conditions.isEmpty) return all;
-    return all.where((email) => _matchesFolder(email, targetFolder)).toList();
+
+    // Для всех остальных папок берем только НЕ удаленные письма
+    final activeEmails = all.where((e) => !e.isDeleted).toList();
+
+    if (targetFolder.id == 'all') {
+      final customFolders = allFolders.where((f) => f.id != 'all' && f.id != 'trash' && f.conditions.isNotEmpty).toList();
+      return activeEmails.where((email) => !customFolders.any((f) => _matchesFolder(email, f))).toList();
+    }
+    if (targetFolder.conditions.isEmpty) return activeEmails;
+    return activeEmails.where((email) => _matchesFolder(email, targetFolder)).toList();
   }
+
 
   static bool _matchesFolder(CleanEmail email, VirtualFolder folder) {
     if (folder.matchAll) {
