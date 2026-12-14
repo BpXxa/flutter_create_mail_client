@@ -440,6 +440,18 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
   }
+  String _formatShortDate(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    if (local.year == now.year && local.month == now.month && local.day == now.day) {
+      return '${two(local.hour)}:${two(local.minute)}';
+    }
+    if (local.year == now.year) {
+      return '${two(local.day)}.${two(local.month)}';
+    }
+    return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
+  }
 
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
     final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
@@ -448,9 +460,19 @@ class _InboxScreenState extends State<InboxScreen> {
         children: [
           Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
           if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
+      title: Row(
+        children: [
+          Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
+          if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
           Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          const SizedBox(width: 6),
+          Text(
+            _formatShortDate(email.date),
+            style: TextStyle(fontSize: 12, fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold),
+          ),
         ],
       ),
+
       subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: isTrash
           ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
