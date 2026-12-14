@@ -4,6 +4,7 @@ import 'mail_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/gestures.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 class EmailDetailScreen extends StatefulWidget {
   final CleanEmail email;
@@ -23,25 +24,40 @@ class EmailDetailScreen extends StatefulWidget {
 
 class _EmailDetailScreenState extends State<EmailDetailScreen> {
   bool _loadingBody = false;
+  bool _showHtml = false;
+  WebViewController? _webController;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.email.isBodyLoaded) {
+    if (!widget.email.isBodyLoaded || (widget.email.rawHtml.isEmpty && _showHtml)) {
       _loadBody();
     }
   }
 
   Future<void> _loadBody() async {
     setState(() => _loadingBody = true);
-    final text = await MailService.fetchBody(widget.accountConfig, widget.email.uid);
+    final data = await MailService.fetchBody(widget.accountConfig, widget.email.uid);
     if (mounted) {
       setState(() {
-        widget.email.cleanBody = text;
+        widget.email.cleanBody = data['text'] ?? '';
+        widget.email.rawHtml = data['html'] ?? '';
         widget.email.isBodyLoaded = true;
         _loadingBody = false;
+        if (_showHtml && widget.email.rawHtml.isNotEmpty) _initWebView();
       });
     }
+  }
+
+  void _initWebView() {
+    final html = widget.email.rawHtml.isNotEmpty
+        ? widget.email.rawHtml
+        : '<pre style="font-size:16px;white-space:pre-wrap;">${widget.email.cleanBody}</pre>';
+    // Добавляем viewport, чтобы письмо не было микроскопическим на экране телефона
+    final wrappedHtml = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body>$html</body></html>';
+    _webController = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.disabled) // Безопасно: JS выключен, но картинки и верстка работают!
+      ..loadHtmlString(wrappedHtml);
   }
 
   Widget _buildClickableText(String text) {
@@ -80,6 +96,39 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
             tooltip: 'Ответить',
             onPressed: () => _showReplyDialog(context),
           ),
+         IconButton(
+            icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
+            tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
+            onPressed: () {
+              setState(() {
+                _showHtml = !_showHtml;
+                if (_showHtml) {
+                  if (widget.email.rawHtml.isEmpty) {
+                    _loadBody();
+                  } else {
+                    _initWebView();
+                  }
+                }
+              });
+            },
+          ),
+          IconButton(
+            icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
+            tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
+            onPressed: () {
+              setState(() {
+                _showHtml = !_showHtml;
+                if (_showHtml) {
+                  if (widget.email.rawHtml.isEmpty) {
+                    _loadBody();
+                  } else {
+                    _initWebView();
+                  }
+                }
+              });
+            },
+          ),
+
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Удалить',
@@ -104,10 +153,14 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
             ),
             const Divider(height: 24),
             Expanded(
+            Expanded(
               child: _loadingBody
                   ? const Center(child: CircularProgressIndicator())
-                  : SingleChildScrollView(child: _buildClickableText(email.cleanBody)),
+                  : (_showHtml && _webController != null)
+                      ? WebViewWidget(controller: _webController!)
+                      : SingleChildScrollView(child: _buildClickableText(email.cleanBody)),
             ),
+
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
               const Text('Вложения (нажмите, чтобы открыть):', style: TextStyle(fontWeight: FontWeight.bold)),
