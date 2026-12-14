@@ -33,14 +33,10 @@ class InboxScreen extends StatefulWidget {
 class _InboxScreenState extends State<InboxScreen> {
   List<MailAccountConfig> _accounts = [];
   List<VirtualFolder> _folders = [VirtualFolder(id: 'all', name: 'Входящие')];
+  Set<String> _deletedUids = {};
   List<CleanEmail> _allEmails = [];
   bool _isLoading = false;
   int _selectedFolderIdx = 0;
-
-  bool _selectionMode = false;
-  final Set<String> _selectedKeys = {};
-
-  String _mailKey(CleanEmail e) => '${e.account}_${e.uid}';
 
   @override
   void initState() {
@@ -51,9 +47,11 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _initData() async {
     final accs = await StorageService.loadAccounts();
     final flds = await StorageService.loadFolders();
+    final dels = await StorageService.loadDeletedUids();
     setState(() {
       _accounts = accs;
       _folders = flds;
+      _deletedUids = dels;
     });
     if (_accounts.isNotEmpty) _syncAll();
   }
@@ -64,6 +62,22 @@ class _InboxScreenState extends State<InboxScreen> {
     ));
   }
 
+  void _moveToTrash(CleanEmail email) {
+    setState(() {
+      email.isDeleted = true;
+      _deletedUids.add('${email.account}_${email.uid}');
+    });
+    StorageService.saveDeletedUids(_deletedUids);
+  }
+
+  void _restoreFromTrash(CleanEmail email) {
+    setState(() {
+      email.isDeleted = false;
+      _deletedUids.remove('${email.account}_${email.uid}');
+    });
+    StorageService.saveDeletedUids(_deletedUids);
+  }
+
   Future<void> _syncAll() async {
     if (_accounts.isEmpty) {
       _openAccounts();
@@ -71,31 +85,27 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     setState(() => _isLoading = true);
     try {
-      final oldMap = {for (final e in _allEmails) _mailKey(e): e};
-      final List<CleanEmail> fetched = [];
+      // Индексируем уже загруженные письма (включая подгруженный архив), чтобы не затирать их
+      final Map<String, CleanEmail> emailMap = {
+        for (final e in _allEmails) '${e.account}_${e.uid}': e,
+      };
 
       for (final acc in _accounts) {
         final list = await MailService.fetchHeaders(acc, limit: 100);
         for (final m in list) {
-          final existing = oldMap[_mailKey(m)];
-          if (existing != null) {
-            m.isRead = existing.isRead;
-            m.isDeleted = existing.isDeleted;
-            m.manualFolderId = existing.manualFolderId;
-            m.folderAssignedAt = existing.folderAssignedAt;
-            if (existing.isBodyLoaded) {
-              m.cleanBody = existing.cleanBody;
-              m.isBodyLoaded = true;
-            }
+          final key = '${m.account}_${m.uid}';
+          m.isDeleted = _deletedUids.contains(key);
+          if (emailMap.containsKey(key)) {
+            // Обновляем статус прочтения, но сохраняем уже скачанный текст тела
+            emailMap[key]!.isRead = m.isRead;
+            emailMap[key]!.isDeleted = m.isDeleted;
           } else {
-            m.isRead = false;
-            m.folderAssignedAt = DateTime.now();
+            emailMap[key] = m;
           }
-          fetched.add(m);
         }
       }
-      fetched.sort((a, b) => b.date.compareTo(a.date));
-      setState(() => _allEmails = fetched);
+      final merged = emailMap.values.toList()..sort((a, b) => b.date.compareTo(a.date));
+      setState(() => _allEmails = merged);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)));
@@ -109,7 +119,7 @@ class _InboxScreenState extends State<InboxScreen> {
     if (_accounts.isEmpty || _isLoading) return;
     setState(() => _isLoading = true);
     try {
-      final existingKeys = _allEmails.map(_mailKey).toSet();
+      final existingKeys = _allEmails.map((e) => '${e.account}_${e.uid}').toSet();
       final List<CleanEmail> older = [];
 
       for (final acc in _accounts) {
@@ -119,9 +129,9 @@ class _InboxScreenState extends State<InboxScreen> {
         if (minUid > 1) {
           final fetched = await MailService.fetchHeaders(acc, limit: 100, beforeUid: minUid);
           for (final m in fetched) {
-            if (!existingKeys.contains(_mailKey(m))) {
-              m.isRead = false;
-              m.folderAssignedAt = DateTime.now();
+            final key = '${m.account}_${m.uid}';
+            if (!existingKeys.contains(key)) {
+              m.isDeleted = _deletedUids.contains(key);
               older.add(m);
             }
           }
@@ -140,82 +150,6 @@ class _InboxScreenState extends State<InboxScreen> {
       setState(() => _isLoading = false);
     }
   }
-  void _moveSelectedToFolder() {
-    final targetFolders = _folders.where((f) => f.id != 'trash').toList();
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Переместить выбранные в папку:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            ),
-            ...targetFolders.map((f) => ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: Text(f.name),
-              onTap: () {
-                setState(() {
-                  for (final e in _allEmails) {
-                    if (_selectedKeys.contains(_mailKey(e))) {
-                      e.manualFolderId = f.id;
-                      e.folderAssignedAt = DateTime.now();
-                    }
-                  }
-                  _selectedKeys.clear();
-                  _selectionMode = false;
-                });
-                Navigator.pop(ctx);
-              },
-            )),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showLongPressMenu(CleanEmail email) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.check_box_outlined),
-              title: const Text('Выделить'),
-              onTap: () {
-                Navigator.pop(ctx);
-                setState(() {
-                  _selectionMode = true;
-                  _selectedKeys.add(_mailKey(email));
-                });
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.filter_alt_outlined),
-              title: const Text('Создать фильтр по письму'),
-              onTap: () {
-                Navigator.pop(ctx);
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => RuleBuilderSheet(
-                    sourceEmail: email,
-                    onSave: (f) {
-                      setState(() => _folders.insert(_folders.length - 1, f));
-                      StorageService.saveFolders(_folders);
-                    },
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _emptyTrash() async {
     final trashMails = _allEmails.where((e) => e.isDeleted).toList();
@@ -225,7 +159,9 @@ class _InboxScreenState extends State<InboxScreen> {
     for (final mail in trashMails) {
       final cfg = _accounts.where((a) => a.email == mail.account).firstOrNull;
       if (cfg != null) await MailService.setFlag(cfg, mail.uid, r'\Deleted', delete: true);
+      _deletedUids.remove('${mail.account}_${mail.uid}');
     }
+    await StorageService.saveDeletedUids(_deletedUids);
     setState(() {
       _allEmails.removeWhere((e) => e.isDeleted);
       _isLoading = false;
@@ -249,9 +185,6 @@ class _InboxScreenState extends State<InboxScreen> {
             onPressed: () {
               Navigator.pop(ctx);
               setState(() {
-                for (final m in folderEmails) {
-                  if (m.manualFolderId == folder.id) m.manualFolderId = null;
-                }
                 _folders.removeAt(index);
                 _selectedFolderIdx = 0;
               });
@@ -262,8 +195,8 @@ class _InboxScreenState extends State<InboxScreen> {
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
+              for (final m in folderEmails) { _moveToTrash(m); }
               setState(() {
-                for (final m in folderEmails) { m.isDeleted = true; }
                 _folders.removeAt(index);
                 _selectedFolderIdx = 0;
               });
@@ -285,30 +218,11 @@ class _InboxScreenState extends State<InboxScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: _selectionMode
-            ? IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() {
-                  _selectionMode = false;
-                  _selectedKeys.clear();
-                }),
-              )
-            : null,
-        title: Text(
-          _selectionMode ? 'Выбрано: ${_selectedKeys.length}' : currentFolder.name,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: Text(currentFolder.name, style: const TextStyle(fontWeight: FontWeight.bold)),
         actions: [
-          if (_selectionMode && _selectedKeys.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.drive_file_move_outlined),
-              tooltip: 'Переместить в папку',
-              onPressed: _moveSelectedToFolder,
-            ),
-          if (!_selectionMode && isTrash && visibleEmails.isNotEmpty)
+          if (isTrash && visibleEmails.isNotEmpty)
             IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Очистить корзину', onPressed: _emptyTrash),
-          if (!_selectionMode)
-            IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
+          IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
         ],
       ),
       drawer: Drawer(
@@ -326,18 +240,16 @@ class _InboxScreenState extends State<InboxScreen> {
                   itemBuilder: (ctx, i) {
                     final f = _folders[i];
                     final count = RuleEngine.filterEmails(_allEmails, f, _folders).length;
-                    final icon = f.id == 'trash' ? Icons.delete_outline : (i == _selectedFolderIdx ? Icons.folder : Icons.folder_outlined);
+                    final icon = f.id == 'trash'
+                        ? Icons.delete_outline
+                        : (!f.hideFromInbox ? Icons.label_outline : (i == _selectedFolderIdx ? Icons.folder : Icons.folder_outlined));
                     return ListTile(
                       selected: i == _selectedFolderIdx,
                       leading: Icon(icon),
                       title: Text(f.name),
                       trailing: Text('$count'),
                       onTap: () {
-                        setState(() {
-                          _selectedFolderIdx = i;
-                          _selectionMode = false;
-                          _selectedKeys.clear();
-                        });
+                        setState(() => _selectedFolderIdx = i);
                         Navigator.pop(context);
                       },
                       onLongPress: (f.id == 'all' || f.id == 'trash') ? null : () {
@@ -349,6 +261,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 ),
               ),
               const Divider(),
+
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
                 title: const Text('Новая папка'),
@@ -407,87 +320,58 @@ class _InboxScreenState extends State<InboxScreen> {
 
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
     final accCfg = _accounts.firstWhere((a) => a.email == email.account);
-    final key = _mailKey(email);
-    final isSelected = _selectedKeys.contains(key);
-
-    final tile = Container(
-      // Вертикальная синяя полоска слева у непрочитанных писем
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: (!email.isRead && !isTrash) ? Colors.blueAccent : Colors.transparent,
-            width: 4,
-          ),
+    final tile = ListTile(
+      title: Row(
+        children: [
+          Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
+          if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
+          Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+        ],
+      ),
+      subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
+      trailing: isTrash
+          ? IconButton(
+              icon: const Icon(Icons.restore_from_trash),
+              tooltip: 'Восстановить',
+              onPressed: () => _restoreFromTrash(email),
+            )
+          : null,
+      onLongPress: isTrash ? null : () => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => RuleBuilderSheet(
+          sourceEmail: email,
+          onSave: (f) {
+            setState(() => _folders.insert(_folders.length - 1, f));
+            StorageService.saveFolders(_folders);
+          },
         ),
       ),
-      child: ListTile(
-        leading: _selectionMode
-            ? Checkbox(
-                value: isSelected,
-                onChanged: (v) => setState(() => v == true ? _selectedKeys.add(key) : _selectedKeys.remove(key)),
-              )
-            : null,
-        title: Row(
-          children: [
-            Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
-            if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
-            Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-          ],
-        ),
-        subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: isTrash
-            ? IconButton(
-                icon: const Icon(Icons.restore_from_trash),
-                tooltip: 'Восстановить',
-                onPressed: () => setState(() => email.isDeleted = false),
-              )
-            : null,
-        onLongPress: (isTrash || _selectionMode) ? null : () => _showLongPressMenu(email),
-        onTap: () {
-          if (_selectionMode) {
-            setState(() => isSelected ? _selectedKeys.remove(key) : _selectedKeys.add(key));
-            return;
-          }
-          if (!email.isRead) {
-            setState(() => email.isRead = true);
-          }
-          Navigator.push(context, MaterialPageRoute(builder: (_) => EmailDetailScreen(
-            email: email,
-            accountConfig: accCfg,
-            onDelete: () => setState(() => email.isDeleted = true),
-          )));
-        },
-      ),
+      onTap: () {
+        if (!email.isRead) {
+          setState(() => email.isRead = true);
+          MailService.setFlag(accCfg, email.uid, r'\Seen');
+        }
+        Navigator.push(context, MaterialPageRoute(builder: (_) => EmailDetailScreen(
+          email: email,
+          accountConfig: accCfg,
+          onDelete: () => _moveToTrash(email),
+        )));
+      },
     );
 
-    if (isTrash || _selectionMode) return tile;
+    if (isTrash) return tile;
 
     return Dismissible(
-      key: Key(key),
-      background: Container(
-        color: Colors.blueAccent,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(left: 20),
-        child: Icon(email.isRead ? Icons.mark_email_unread : Icons.mark_email_read, color: Colors.white),
-      ),
-      secondaryBackground: Container(
-        color: Colors.orange,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      ),
-      confirmDismiss: (direction) async {
-        if (direction == DismissDirection.startToEnd) {
-          setState(() => email.isRead = !email.isRead);
-          return false;
-        }
-        return true;
-      },
+      key: Key('${email.account}_${email.uid}'),
+      direction: DismissDirection.endToStart,
+      background: Container(color: Colors.orange, alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), child: const Icon(Icons.delete_outline, color: Colors.white)),
       onDismissed: (_) {
-        setState(() => email.isDeleted = true);
+        _moveToTrash(email);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Перемещено в Корзину'), duration: Duration(seconds: 2)));
       },
       child: tile,
     );
   }
 }
+
