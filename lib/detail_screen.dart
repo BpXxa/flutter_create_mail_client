@@ -53,10 +53,9 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     final html = widget.email.rawHtml.isNotEmpty
         ? widget.email.rawHtml
         : '<pre style="font-size:16px;white-space:pre-wrap;">${widget.email.cleanBody}</pre>';
-    // Добавляем viewport, чтобы письмо не было микроскопическим на экране телефона
     final wrappedHtml = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body>$html</body></html>';
     _webController = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.disabled) // Безопасно: JS выключен, но картинки и верстка работают!
+      ..setJavaScriptMode(JavaScriptMode.disabled)
       ..loadHtmlString(wrappedHtml);
   }
 
@@ -81,7 +80,6 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     if (lastEnd < text.length) spans.add(TextSpan(text: text.substring(lastEnd)));
     return SelectableText.rich(TextSpan(style: const TextStyle(fontSize: 16, height: 1.5), children: spans));
   }
-
   @override
   Widget build(BuildContext context) {
     final email = widget.email;
@@ -92,46 +90,29 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
       appBar: AppBar(
         actions: [
           IconButton(
+            icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
+            tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
+            onPressed: () {
+              setState(() {
+                _showHtml = !_showHtml;
+                if (_showHtml) {
+                  if (widget.email.rawHtml.isEmpty) {
+                    _loadBody();
+                  } else {
+                    _initWebView();
+                  }
+                }
+              });
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.reply),
             tooltip: 'Ответить',
             onPressed: () => _showReplyDialog(context),
           ),
-         IconButton(
-            icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
-            tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
-            onPressed: () {
-              setState(() {
-                _showHtml = !_showHtml;
-                if (_showHtml) {
-                  if (widget.email.rawHtml.isEmpty) {
-                    _loadBody();
-                  } else {
-                    _initWebView();
-                  }
-                }
-              });
-            },
-          ),
-          IconButton(
-            icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
-            tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
-            onPressed: () {
-              setState(() {
-                _showHtml = !_showHtml;
-                if (_showHtml) {
-                  if (widget.email.rawHtml.isEmpty) {
-                    _loadBody();
-                  } else {
-                    _initWebView();
-                  }
-                }
-              });
-            },
-          ),
-
           IconButton(
             icon: const Icon(Icons.delete_outline),
-            tooltip: 'Удалить',
+            tooltip: 'Удалить на сервере',
             onPressed: () {
               onDelete();
               Navigator.pop(context);
@@ -153,14 +134,12 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
             ),
             const Divider(height: 24),
             Expanded(
-            Expanded(
               child: _loadingBody
                   ? const Center(child: CircularProgressIndicator())
                   : (_showHtml && _webController != null)
                       ? WebViewWidget(controller: _webController!)
                       : SingleChildScrollView(child: _buildClickableText(email.cleanBody)),
             ),
-
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
               const Text('Вложения (нажмите, чтобы открыть):', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -188,14 +167,13 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     );
   }
 
-
   void _showReplyDialog(BuildContext context) {
     final email = widget.email;
     final accountConfig = widget.accountConfig;
     final ctrl = TextEditingController(
       text: '\n\n--- Исходное сообщение от ${email.senderName} ---\n${email.cleanBody}',
     );
-    ctrl.selection = const TextSelection.collapsed(offset: 0); // Курсор ставим в самое начало
+    ctrl.selection = const TextSelection.collapsed(offset: 0);
 
     showModalBottomSheet(
       context: context,
@@ -207,12 +185,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
           children: [
             Text('Ответ: ${email.senderEmail}', style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              maxLines: 8,
-              autofocus: true,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-            ),
+            TextField(controller: ctrl, maxLines: 8, autofocus: true, decoration: const InputDecoration(border: OutlineInputBorder())),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -221,16 +194,9 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 label: const Text('Отправить'),
                 onPressed: () async {
                   Navigator.pop(ctx);
-                  final ok = await MailService.sendReply(
-                    accountConfig,
-                    email.senderEmail,
-                    email.subject,
-                    ctrl.text,
-                  );
+                  final ok = await MailService.sendReply(accountConfig, email.senderEmail, email.subject, ctrl.text);
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(ok ? 'Отправлено!' : 'Ошибка отправки')),
-                    );
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Отправлено!' : 'Ошибка отправки')));
                   }
                 },
               ),
@@ -241,4 +207,3 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     );
   }
 }
-
