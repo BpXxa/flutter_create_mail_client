@@ -6,6 +6,7 @@ import 'detail_screen.dart';
 import 'rule_builder.dart';
 import 'storage_service.dart';
 import 'accounts_screen.dart';
+import 'rules_manager_screen.dart';
 
 void main() => runApp(const CleanMailApp());
 
@@ -265,39 +266,21 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   void _openRulesEditor() {
-    final customFolders = _folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Выберите папку для редактирования', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            ),
-            if (customFolders.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Нет пользовательских папок')),
-            ...customFolders.map((f) => ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: Text(f.name),
-                  subtitle: Text('Независимых правил: ${f.rules.length}'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (_) => RuleBuilderSheet(
-                        editFolder: f,
-                        onSave: _saveOrUpdateFolder,
-                      ),
-                    );
-                  },
-                )),
-          ],
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RulesManagerScreen(
+          folders: _folders,
+          onSaveFolder: _saveOrUpdateFolder,
+          onDeleteFolder: (folder) {
+            final idx = _folders.indexWhere((f) => f.id == folder.id);
+            if (idx != -1) _confirmDeleteFolder(idx);
+          },
         ),
       ),
     );
   }
+
   @override
   Widget build(BuildContext context) {
     if (_selectedFolderIdx >= _folders.length) _selectedFolderIdx = 0;
