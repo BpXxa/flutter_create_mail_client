@@ -14,6 +14,7 @@ class RuleBuilderSheet extends StatefulWidget {
 class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
   late final TextEditingController _nameCtrl;
   bool _matchAll = true;
+  bool _hideFromInbox = true;
   final List<RuleCondition> _conditions = [];
 
   FilterField _selectedField = FilterField.senderEmail;
@@ -107,13 +108,26 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                 onDeleted: () => setState(() => _conditions.remove(c)),
               )).toList(),
             ),
-            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Скрывать письма из «Входящих»'),
+              subtitle: Text(_hideFromInbox ? 'Сортирующая папка' : 'Срез (письма остаются во Входящих)', style: const TextStyle(fontSize: 12)),
+              value: _hideFromInbox,
+              onChanged: (v) => setState(() => _hideFromInbox = v),
+            ),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
                 onPressed: () {
                   if (_nameCtrl.text.trim().isEmpty || _conditions.isEmpty) return;
-                  widget.onSave(VirtualFolder(id: DateTime.now().millisecondsSinceEpoch.toString(), name: _nameCtrl.text.trim(), matchAll: _matchAll, conditions: _conditions));
+                  widget.onSave(VirtualFolder(
+                    id: DateTime.now().millisecondsSinceEpoch.toString(),
+                    name: _nameCtrl.text.trim(),
+                    matchAll: _matchAll,
+                    hideFromInbox: _hideFromInbox,
+                    conditions: _conditions,
+                  ));
                   Navigator.pop(context);
                 },
                 child: const Text('Сохранить папку'),
