@@ -98,7 +98,10 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
             Text(email.subject, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text('От: ${email.senderName} <${email.senderEmail}>'),
-            Text('Ящик: ${email.account}', style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+            Text(
+              'Ящик: ${email.account} • ${email.date.toLocal().toString().substring(0, 16)}',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+            ),
             const Divider(height: 24),
             Expanded(
               child: _loadingBody
