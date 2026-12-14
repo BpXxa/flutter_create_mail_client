@@ -93,7 +93,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.editFolder != null ? 'Редактирование папки' : 'Настройка папки и правил', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (widget.editFolder == null && widget.existingFolders.isNotEmpty) ...[
+            if (widget.editFolder == null) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<VirtualFolder?>(
                 value: _selectedExisting,
@@ -105,8 +105,10 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                 onChanged: _selectExistingFolder,
               ),
             ],
-            const SizedBox(height: 8),
-            TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Название папки', border: OutlineInputBorder())),
+            if (_selectedExisting == null) ...[
+              const SizedBox(height: 8),
+              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Название новой папки', border: OutlineInputBorder())),
+            ],
             if (_folderRules.isNotEmpty) ...[
               const SizedBox(height: 10),
               const Text('Активные правила папки (срабатывает любое):', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
