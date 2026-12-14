@@ -1,3 +1,62 @@
+class CleanEmail {
+  final String uid;
+  final String account;
+  final String senderName;
+  final String senderEmail;
+  final String subject;
+  String cleanBody;
+  final DateTime date;
+  final List<String> attachments;
+  bool isRead;
+  bool isDeleted;
+  bool isBodyLoaded;
+  Set<String> tags;
+
+  CleanEmail({
+    required this.uid,
+    required this.account,
+    required this.senderName,
+    required this.senderEmail,
+    required this.subject,
+    this.cleanBody = '',
+    required this.date,
+    this.attachments = const [],
+    this.isRead = false,
+    this.isDeleted = false,
+    this.isBodyLoaded = false,
+    Set<String>? tags,
+  }) : tags = tags ?? {};
+
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'acc': account,
+        'sName': senderName,
+        'sMail': senderEmail,
+        'subj': subject,
+        'body': cleanBody,
+        'date': date.toIso8601String(),
+        'att': attachments,
+        'read': isRead,
+        'del': isDeleted,
+        'loaded': isBodyLoaded,
+        'tags': tags.toList(),
+      };
+
+  factory CleanEmail.fromJson(Map<String, dynamic> j) => CleanEmail(
+        uid: j['uid'],
+        account: j['acc'],
+        senderName: j['sName'],
+        senderEmail: j['sMail'],
+        subject: j['subj'],
+        cleanBody: j['body'] ?? '',
+        date: DateTime.parse(j['date']),
+        attachments: List<String>.from(j['att'] ?? []),
+        isRead: j['read'] ?? false,
+        isDeleted: j['del'] ?? false,
+        isBodyLoaded: j['loaded'] ?? false,
+        tags: Set<String>.from(j['tags'] ?? []),
+      );
+}
 enum FilterField { account, senderEmail, senderName, subject, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
 
@@ -19,7 +78,7 @@ class RuleCondition {
 
 class FilterRule {
   final String id;
-  final bool matchAll; // true = Все условия (И), false = Любое (ИЛИ)
+  final bool matchAll;
   final List<RuleCondition> conditions;
 
   FilterRule({
