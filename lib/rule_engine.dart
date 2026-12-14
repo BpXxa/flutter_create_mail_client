@@ -1,9 +1,8 @@
 import 'models.dart';
 
 class RuleEngine {
-  // Прогоняем список писем через правила и вешаем нужные теги (ID папок)
   static void applyRulesToEmails(List<CleanEmail> emails, List<VirtualFolder> folders, {bool clearExisting = false}) {
-    final customFolders = folders.where((f) => f.id != 'all' && f.id != 'trash' && f.conditions.isNotEmpty).toList();
+    final customFolders = folders.where((f) => f.id != 'all' && f.id != 'trash' && f.rules.isNotEmpty).toList();
     for (final email in emails) {
       if (clearExisting) email.tags.clear();
       for (final folder in customFolders) {
@@ -14,7 +13,6 @@ class RuleEngine {
     }
   }
 
-  // Быстрая фильтрация по уже присвоенным тегам
   static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
     if (targetFolder.id == 'trash') {
       return all.where((e) => e.isDeleted).toList();
@@ -34,10 +32,15 @@ class RuleEngine {
   }
 
   static bool _matchesFolder(CleanEmail email, VirtualFolder folder) {
-    if (folder.matchAll) {
-      return folder.conditions.every((c) => _checkCondition(email, c));
+    return folder.rules.any((rule) => _matchesRule(email, rule));
+  }
+
+  static bool _matchesRule(CleanEmail email, FilterRule rule) {
+    if (rule.conditions.isEmpty) return false;
+    if (rule.matchAll) {
+      return rule.conditions.every((c) => _checkCondition(email, c));
     } else {
-      return folder.conditions.any((c) => _checkCondition(email, c));
+      return rule.conditions.any((c) => _checkCondition(email, c));
     }
   }
 
