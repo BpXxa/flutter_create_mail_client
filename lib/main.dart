@@ -48,17 +48,30 @@ class _InboxScreenState extends State<InboxScreen> {
     final accs = await StorageService.loadAccounts();
     final flds = await StorageService.loadFolders();
     final dels = await StorageService.loadDeletedUids();
+    final cachedEmails = await StorageService.loadEmails();
+
+    // Прогоняем кэш через актуальные правила, чтобы теги всегда были свежими
+    RuleEngine.applyRulesToEmails(cachedEmails, flds);
+
     setState(() {
       _accounts = accs;
       _folders = flds;
       _deletedUids = dels;
+      _allEmails = cachedEmails;
     });
     if (_accounts.isNotEmpty) _syncAll();
   }
 
   void _openAccounts() {
     Navigator.push(context, MaterialPageRoute(
-      builder: (_) => AccountsScreen(accounts: _accounts, onChanged: () => setState(() {})),
+      builder: (_) => AccountsScreen(
+        accounts: _accounts,
+        onChanged: () {
+          final activeEmails = _accounts.map((a) => a.email).toSet();
+          setState(() => _allEmails.removeWhere((e) => !activeEmails.contains(e.account)));
+          StorageService.saveEmails(_allEmails);
+        },
+      ),
     ));
   }
 
@@ -68,6 +81,7 @@ class _InboxScreenState extends State<InboxScreen> {
       _deletedUids.add('${email.account}_${email.uid}');
     });
     StorageService.saveDeletedUids(_deletedUids);
+    StorageService.saveEmails(_allEmails);
   }
 
   void _restoreFromTrash(CleanEmail email) {
@@ -76,6 +90,7 @@ class _InboxScreenState extends State<InboxScreen> {
       _deletedUids.remove('${email.account}_${email.uid}');
     });
     StorageService.saveDeletedUids(_deletedUids);
+    StorageService.saveEmails(_allEmails);
   }
 
   Future<void> _syncAll() async {
@@ -85,27 +100,40 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     setState(() => _isLoading = true);
     try {
-      // Индексируем уже загруженные письма (включая подгруженный архив), чтобы не затирать их
-      final Map<String, CleanEmail> emailMap = {
-        for (final e in _allEmails) '${e.account}_${e.uid}': e,
-      };
-
+      bool changed = false;
       for (final acc in _accounts) {
-        final list = await MailService.fetchHeaders(acc, limit: 100);
-        for (final m in list) {
-          final key = '${m.account}_${m.uid}';
-          m.isDeleted = _deletedUids.contains(key);
-          if (emailMap.containsKey(key)) {
-            // Обновляем статус прочтения, но сохраняем уже скачанный текст тела
-            emailMap[key]!.isRead = m.isRead;
-            emailMap[key]!.isDeleted = m.isDeleted;
-          } else {
-            emailMap[key] = m;
+        final accEmails = _allEmails.where((e) => e.account == acc.email).toList();
+        final knownUids = accEmails.map((e) => e.uid).toSet();
+
+        // Дельта-сверка с сервером
+        final delta = await MailService.syncDelta(acc, knownUids);
+        final List<CleanEmail> newMails = delta['new'];
+        final Map<String, bool> flags = delta['flags'];
+
+        // Обновляем статусы прочтения у уже загруженных писем
+        for (final m in accEmails) {
+          if (flags.containsKey(m.uid) && m.isRead != flags[m.uid]) {
+            m.isRead = flags[m.uid]!;
+            changed = true;
           }
         }
+
+        // Добавляем только новые письма и вешаем на них теги
+        if (newMails.isNotEmpty) {
+          for (final m in newMails) {
+            m.isDeleted = _deletedUids.contains('${m.account}_${m.uid}');
+          }
+          RuleEngine.applyRulesToEmails(newMails, _folders);
+          _allEmails.addAll(newMails);
+          changed = true;
+        }
       }
-      final merged = emailMap.values.toList()..sort((a, b) => b.date.compareTo(a.date));
-      setState(() => _allEmails = merged);
+
+      if (changed) {
+        _allEmails.sort((a, b) => b.date.compareTo(a.date));
+        setState(() {});
+        await StorageService.saveEmails(_allEmails);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)));
@@ -114,7 +142,6 @@ class _InboxScreenState extends State<InboxScreen> {
       setState(() => _isLoading = false);
     }
   }
-
   Future<void> _loadOlder() async {
     if (_accounts.isEmpty || _isLoading) return;
     setState(() => _isLoading = true);
@@ -137,10 +164,14 @@ class _InboxScreenState extends State<InboxScreen> {
           }
         }
       }
-      setState(() {
-        _allEmails.addAll(older);
-        _allEmails.sort((a, b) => b.date.compareTo(a.date));
-      });
+      if (older.isNotEmpty) {
+        RuleEngine.applyRulesToEmails(older, _folders);
+        setState(() {
+          _allEmails.addAll(older);
+          _allEmails.sort((a, b) => b.date.compareTo(a.date));
+        });
+        await StorageService.saveEmails(_allEmails);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Загружено еще ${older.length} заголовков')));
       }
@@ -156,16 +187,24 @@ class _InboxScreenState extends State<InboxScreen> {
     if (trashMails.isEmpty) return;
 
     setState(() => _isLoading = true);
+    // Группируем письма по ящикам и удаляем пачкой (1 соединение на сервер)
+    final Map<String, List<String>> byAccount = {};
     for (final mail in trashMails) {
-      final cfg = _accounts.where((a) => a.email == mail.account).firstOrNull;
-      if (cfg != null) await MailService.setFlag(cfg, mail.uid, r'\Deleted', delete: true);
+      byAccount.putIfAbsent(mail.account, () => []).add(mail.uid);
       _deletedUids.remove('${mail.account}_${mail.uid}');
     }
+
+    for (final entry in byAccount.entries) {
+      final cfg = _accounts.where((a) => a.email == entry.key).firstOrNull;
+      if (cfg != null) await MailService.deleteBatch(cfg, entry.value);
+    }
+
     await StorageService.saveDeletedUids(_deletedUids);
     setState(() {
       _allEmails.removeWhere((e) => e.isDeleted);
       _isLoading = false;
     });
+    await StorageService.saveEmails(_allEmails);
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Корзина очищена на сервере')));
   }
 
@@ -185,10 +224,12 @@ class _InboxScreenState extends State<InboxScreen> {
             onPressed: () {
               Navigator.pop(ctx);
               setState(() {
+                for (final m in _allEmails) { m.tags.remove(folder.id); }
                 _folders.removeAt(index);
                 _selectedFolderIdx = 0;
               });
               StorageService.saveFolders(_folders);
+              StorageService.saveEmails(_allEmails);
             },
             child: const Text('Только папку'),
           ),
@@ -261,7 +302,6 @@ class _InboxScreenState extends State<InboxScreen> {
                 ),
               ),
               const Divider(),
-
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
                 title: const Text('Новая папка'),
@@ -271,8 +311,12 @@ class _InboxScreenState extends State<InboxScreen> {
                     context: context,
                     isScrollControlled: true,
                     builder: (_) => RuleBuilderSheet(onSave: (f) {
-                      setState(() => _folders.insert(_folders.length - 1, f));
+                      setState(() {
+                        _folders.insert(_folders.length - 1, f);
+                        RuleEngine.applyRulesToEmails(_allEmails, [f]);
+                      });
                       StorageService.saveFolders(_folders);
+                      StorageService.saveEmails(_allEmails);
                     }),
                   );
                 },
@@ -318,8 +362,58 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
+  void _showEmailActions(CleanEmail email) {
+    final customFolders = _folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.auto_fix_high),
+                title: const Text('Создать правило по этому письму'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => RuleBuilderSheet(
+                      sourceEmail: email,
+                      onSave: (f) {
+                        setState(() {
+                          _folders.insert(_folders.length - 1, f);
+                          RuleEngine.applyRulesToEmails(_allEmails, [f]);
+                        });
+                        StorageService.saveFolders(_folders);
+                        StorageService.saveEmails(_allEmails);
+                      },
+                    ),
+                  );
+                },
+              ),
+              if (customFolders.isNotEmpty) const Divider(),
+              ...customFolders.map((f) => CheckboxListTile(
+                    title: Text(f.name),
+                    value: email.tags.contains(f.id),
+                    onChanged: (val) {
+                      setModalState(() {
+                        if (val == true) { email.tags.add(f.id); } else { email.tags.remove(f.id); }
+                      });
+                      setState(() {});
+                      StorageService.saveEmails(_allEmails);
+                    },
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
-    final accCfg = _accounts.firstWhere((a) => a.email == email.account);
+    final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
     final tile = ListTile(
       title: Row(
         children: [
@@ -330,33 +424,21 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
       subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: isTrash
-          ? IconButton(
-              icon: const Icon(Icons.restore_from_trash),
-              tooltip: 'Восстановить',
-              onPressed: () => _restoreFromTrash(email),
-            )
+          ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
           : null,
-      onLongPress: isTrash ? null : () => showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => RuleBuilderSheet(
-          sourceEmail: email,
-          onSave: (f) {
-            setState(() => _folders.insert(_folders.length - 1, f));
-            StorageService.saveFolders(_folders);
-          },
-        ),
-      ),
+      onLongPress: isTrash ? null : () => _showEmailActions(email),
       onTap: () {
+        if (accCfg == null) return;
         if (!email.isRead) {
           setState(() => email.isRead = true);
           MailService.setFlag(accCfg, email.uid, r'\Seen');
+          StorageService.saveEmails(_allEmails);
         }
         Navigator.push(context, MaterialPageRoute(builder: (_) => EmailDetailScreen(
           email: email,
           accountConfig: accCfg,
           onDelete: () => _moveToTrash(email),
-        )));
+        ))).then((_) => StorageService.saveEmails(_allEmails)); // Сохраняем скачанный текст в кэш
       },
     );
 
@@ -374,4 +456,3 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 }
-
