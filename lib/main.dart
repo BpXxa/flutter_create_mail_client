@@ -250,6 +250,54 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
+  void _saveOrUpdateFolder(VirtualFolder folder, bool isUpdate) {
+    setState(() {
+      if (isUpdate) {
+        final idx = _folders.indexWhere((f) => f.id == folder.id);
+        if (idx != -1) _folders[idx] = folder;
+      } else {
+        _folders.insert(_folders.length - 1, folder);
+      }
+      RuleEngine.applyRulesToEmails(_allEmails, _folders, clearExisting: true);
+    });
+    StorageService.saveFolders(_folders);
+    StorageService.saveEmails(_allEmails);
+  }
+
+  void _openRulesEditor() {
+    final customFolders = _folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Выберите папку для редактирования', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            if (customFolders.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Нет пользовательских папок')),
+            ...customFolders.map((f) => ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: Text(f.name),
+                  subtitle: Text('Независимых правил: ${f.rules.length}'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      builder: (_) => RuleBuilderSheet(
+                        editFolder: f,
+                        onSave: _saveOrUpdateFolder,
+                      ),
+                    );
+                  },
+                )),
+          ],
+        ),
+      ),
+    );
+  }
   @override
   Widget build(BuildContext context) {
     if (_selectedFolderIdx >= _folders.length) _selectedFolderIdx = 0;
@@ -310,15 +358,19 @@ class _InboxScreenState extends State<InboxScreen> {
                   showModalBottomSheet(
                     context: context,
                     isScrollControlled: true,
-                    builder: (_) => RuleBuilderSheet(onSave: (f) {
-                      setState(() {
-                        _folders.insert(_folders.length - 1, f);
-                        RuleEngine.applyRulesToEmails(_allEmails, [f]);
-                      });
-                      StorageService.saveFolders(_folders);
-                      StorageService.saveEmails(_allEmails);
-                    }),
+                    builder: (_) => RuleBuilderSheet(
+                      existingFolders: _folders.where((f) => f.id != 'all' && f.id != 'trash').toList(),
+                      onSave: _saveOrUpdateFolder,
+                    ),
                   );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.tune),
+                title: const Text('Редактор правил'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openRulesEditor();
                 },
               ),
               ListTile(
@@ -381,14 +433,8 @@ class _InboxScreenState extends State<InboxScreen> {
                     isScrollControlled: true,
                     builder: (_) => RuleBuilderSheet(
                       sourceEmail: email,
-                      onSave: (f) {
-                        setState(() {
-                          _folders.insert(_folders.length - 1, f);
-                          RuleEngine.applyRulesToEmails(_allEmails, [f]);
-                        });
-                        StorageService.saveFolders(_folders);
-                        StorageService.saveEmails(_allEmails);
-                      },
+                      existingFolders: customFolders,
+                      onSave: _saveOrUpdateFolder,
                     ),
                   );
                 },
@@ -438,7 +484,7 @@ class _InboxScreenState extends State<InboxScreen> {
           email: email,
           accountConfig: accCfg,
           onDelete: () => _moveToTrash(email),
-        ))).then((_) => StorageService.saveEmails(_allEmails)); // Сохраняем скачанный текст в кэш
+        ))).then((_) => StorageService.saveEmails(_allEmails));
       },
     );
 
@@ -456,3 +502,4 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 }
+
