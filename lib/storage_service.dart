@@ -24,7 +24,19 @@ class StorageService {
     }).toList();
   }
 
-   static Future<void> saveFolders(List<VirtualFolder> folders) async {
+   static const _delKey = 'deleted_uids';
+
+  static Future<void> saveDeletedUids(Set<String> uids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_delKey, uids.toList());
+  }
+
+  static Future<Set<String>> loadDeletedUids() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_delKey) ?? []).toSet();
+  }
+
+  static Future<void> saveFolders(List<VirtualFolder> folders) async {
     final prefs = await SharedPreferences.getInstance();
     final custom = folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
     await prefs.setStringList(_fldKey, custom.map((f) => jsonEncode(f.toJson())).toList());
@@ -38,9 +50,12 @@ class StorageService {
     if (data == null) {
       return [
         VirtualFolder(id: 'all', name: 'Входящие'),
-        VirtualFolder(id: 'files', name: 'С файлами', conditions: [
-          RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true'),
-        ]),
+        VirtualFolder(
+          id: 'files',
+          name: 'С файлами',
+          hideFromInbox: false, // Срез: оставляет письма во Входящих!
+          conditions: [RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true')],
+        ),
         trashFolder,
       ];
     }
