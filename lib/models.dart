@@ -30,7 +30,7 @@ class CleanEmail {
   });
 }
 
-enum FilterField { account, senderEmail, senderName, subject, body, hasAttachments }
+enum FilterField { account, senderEmail, senderName, subject, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
 
 class RuleCondition {
@@ -42,25 +42,36 @@ class RuleCondition {
 
   Map<String, dynamic> toJson() => {'field': field.index, 'op': operator.index, 'val': value};
 
-  factory RuleCondition.fromJson(Map<String, dynamic> j) => RuleCondition(
-        field: FilterField.values[j['field']],
-        operator: FilterOperator.values[j['op']],
-        value: j['val'],
-      );
+  factory RuleCondition.fromJson(Map<String, dynamic> j) {
+    final idx = (j['field'] as int).clamp(0, FilterField.values.length - 1);
+    return RuleCondition(
+      field: FilterField.values[idx],
+      operator: FilterOperator.values[j['op']],
+      value: j['val'],
+    );
+  }
 }
 
 class VirtualFolder {
   final String id;
   final String name;
   final bool matchAll;
+  final bool hideFromInbox; // true = забирать из Входящих, false = оставлять во Входящих (Срез)
   final List<RuleCondition> conditions;
 
-  VirtualFolder({required this.id, required this.name, this.matchAll = true, this.conditions = const []});
+  VirtualFolder({
+    required this.id,
+    required this.name,
+    this.matchAll = true,
+    this.hideFromInbox = true,
+    this.conditions = const [],
+  });
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'matchAll': matchAll,
+        'hide': hideFromInbox,
         'conds': conditions.map((c) => c.toJson()).toList(),
       };
 
@@ -68,6 +79,8 @@ class VirtualFolder {
         id: j['id'],
         name: j['name'],
         matchAll: j['matchAll'] ?? true,
+        hideFromInbox: j['hide'] ?? true,
         conditions: (j['conds'] as List).map((c) => RuleCondition.fromJson(c)).toList(),
       );
 }
+
