@@ -2,6 +2,8 @@ import 'package:enough_mail/enough_mail.dart';
 import 'models.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'dart:convert';
+
 
 class MailAccountConfig {
   final String email;
@@ -145,7 +147,7 @@ class MailService {
 
 
   // 2. Скачиваем и очищаем текст конкретного письма только при открытии
-  static Future<String> fetchBody(MailAccountConfig cfg, String uid) async {
+  static Future<Map<String, String>> fetchBody(MailAccountConfig cfg, String uid) async {
     final client = ImapClient(isLogEnabled: false);
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
@@ -156,12 +158,27 @@ class MailService {
       final res = await client.uidFetchMessages(seq, 'BODY.PEEK[]');
       await client.logout();
 
-      if (res.messages.isEmpty) return '(Письмо не найдено на сервере)';
+      if (res.messages.isEmpty) return {'text': '(Письмо не найдено)', 'html': ''};
       final msg = res.messages.first;
+
+      var html = msg.decodeTextHtmlPart() ?? '';
+      // Подставляем вшитые в письмо картинки (cid:...) в виде Base64, чтобы WebView их показал
+      if (html.contains('cid:')) {
+        for (final info in msg.findContentInfo()) {
+          final cid = info.cid?.replaceAll('<', '').replaceAll('>', '');
+          if (cid != null && html.contains('cid:$cid')) {
+            final bytes = msg.getPart(info.fetchId)?.decodeContentBinary();
+            if (bytes != null) {
+              final mime = info.mediaType?.text ?? 'image/png';
+              html = html.replaceAll('cid:$cid', 'data:$mime;base64,${base64Encode(bytes)}');
+            }
+          }
+        }
+      }
 
       var rawText = msg.decodeTextPlainPart();
       if (rawText == null || rawText.trim().isEmpty) {
-        rawText = (msg.decodeTextHtmlPart() ?? '')
+        rawText = html
             .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
             .replaceAll(RegExp(r'<(br|p|div|tr|li)[^>]*>', caseSensitive: false), '\n')
             .replaceAll(RegExp(r'<[^>]*>'), ' ')
@@ -173,12 +190,13 @@ class MailService {
             .replaceAll(RegExp(r'[ \t]+'), ' ')
             .replaceAll(RegExp(r'\n\s*\n+'), '\n\n');
       }
-      return rawText.trim();
+      return {'text': rawText.trim(), 'html': html};
     } catch (e) {
       try { await client.logout(); } catch (_) {}
-      return 'Ошибка загрузки текста: $e';
+      return {'text': 'Ошибка загрузки текста: $e', 'html': ''};
     }
   }
+
 
 
 
