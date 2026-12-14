@@ -1,20 +1,36 @@
 import 'models.dart';
 
 class RuleEngine {
+  // Прогоняем список писем через правила и вешаем нужные теги (ID папок)
+  static void applyRulesToEmails(List<CleanEmail> emails, List<VirtualFolder> folders, {bool clearExisting = false}) {
+    final customFolders = folders.where((f) => f.id != 'all' && f.id != 'trash' && f.conditions.isNotEmpty).toList();
+    for (final email in emails) {
+      if (clearExisting) email.tags.clear();
+      for (final folder in customFolders) {
+        if (_matchesFolder(email, folder)) {
+          email.tags.add(folder.id);
+        }
+      }
+    }
+  }
+
+  // Быстрая фильтрация по уже присвоенным тегам
   static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
     if (targetFolder.id == 'trash') {
       return all.where((e) => e.isDeleted).toList();
     }
 
-    final activeEmails = all.where((e) => !e.isDeleted).toList();
+    final active = all.where((e) => !e.isDeleted).toList();
 
     if (targetFolder.id == 'all') {
-      // Вычитаем из Входящих ТОЛЬКО сортирующие папки (hideFromInbox == true)
-      final sortingFolders = allFolders.where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox && f.conditions.isNotEmpty).toList();
-      return activeEmails.where((email) => !sortingFolders.any((f) => _matchesFolder(email, f))).toList();
+      final hidingIds = allFolders
+          .where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox)
+          .map((f) => f.id)
+          .toSet();
+      return active.where((e) => !e.tags.any((t) => hidingIds.contains(t))).toList();
     }
-    if (targetFolder.conditions.isEmpty) return activeEmails;
-    return activeEmails.where((email) => _matchesFolder(email, targetFolder)).toList();
+
+    return active.where((e) => e.tags.contains(targetFolder.id)).toList();
   }
 
   static bool _matchesFolder(CleanEmail email, VirtualFolder folder) {
@@ -59,3 +75,4 @@ class RuleEngine {
     };
   }
 }
+
