@@ -460,10 +460,6 @@ class _InboxScreenState extends State<InboxScreen> {
         children: [
           Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
           if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
-      title: Row(
-        children: [
-          Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
-          if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
           Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
           const SizedBox(width: 6),
           Text(
@@ -472,7 +468,6 @@ class _InboxScreenState extends State<InboxScreen> {
           ),
         ],
       ),
-
       subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: isTrash
           ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
