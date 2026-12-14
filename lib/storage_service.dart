@@ -48,25 +48,35 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_fldKey);
     final trashFolder = VirtualFolder(id: 'trash', name: 'Корзина');
-
-    if (data == null) {
-      return [
-        VirtualFolder(id: 'all', name: 'Входящие'),
-        VirtualFolder(
-          id: 'files',
-          name: 'С файлами',
-          hideFromInbox: false, // Срез: оставляет письма во Входящих!
-          conditions: [RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true')],
-        ),
-        trashFolder,
-      ];
-    }
-    return [
+    final defaultList = [
       VirtualFolder(id: 'all', name: 'Входящие'),
-      ...data.map((s) => VirtualFolder.fromJson(jsonDecode(s))),
+      VirtualFolder(
+        id: 'files',
+        name: 'С файлами',
+        hideFromInbox: false,
+        rules: [
+          FilterRule(
+            id: 'default_files_rule',
+            conditions: [RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true')],
+          ),
+        ],
+      ),
       trashFolder,
     ];
+
+    if (data == null) return defaultList;
+    try {
+      return [
+        VirtualFolder(id: 'all', name: 'Входящие'),
+        ...data.map((s) => VirtualFolder.fromJson(jsonDecode(s))),
+        trashFolder,
+      ];
+    } catch (_) {
+      await prefs.remove(_fldKey);
+      return defaultList;
+    }
   }
+
     static Future<File> _getEmailsFile() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/emails_cache.json');
