@@ -5,6 +5,7 @@ class CleanEmail {
   final String senderEmail;
   final String subject;
   String cleanBody;
+  String rawHtml; // Оригинальный HTML для сложных писем
   final DateTime date;
   final List<String> attachments;
   bool isRead;
@@ -19,6 +20,7 @@ class CleanEmail {
     required this.senderEmail,
     required this.subject,
     this.cleanBody = '',
+    this.rawHtml = '',
     required this.date,
     this.attachments = const [],
     this.isRead = false,
@@ -26,6 +28,7 @@ class CleanEmail {
     this.isBodyLoaded = false,
     Set<String>? tags,
   }) : tags = tags ?? {};
+
 
   Map<String, dynamic> toJson() => {
         'uid': uid,
