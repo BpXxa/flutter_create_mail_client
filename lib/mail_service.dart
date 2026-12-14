@@ -68,6 +68,81 @@ class MailService {
     }
     return result;
   }
+  // Дельта-синхронизация: качаем только новые UID и обновляем статусы прочтения
+  static Future<Map<String, dynamic>> syncDelta(MailAccountConfig cfg, Set<String> knownUids) async {
+    final client = ImapClient(isLogEnabled: false);
+    final List<CleanEmail> newEmails = [];
+    final Map<String, bool> serverFlags = {}; // uid -> isRead
+
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      final mailbox = await client.selectInbox();
+
+      if (mailbox.messagesExists > 0) {
+        // Запрашиваем только UID и флаги последних 200 писем (весит пару килобайт)
+        final flagsRes = await client.fetchRecentMessages(
+          messageCount: 200,
+          criteria: '(UID FLAGS)',
+        );
+
+        final List<int> missingUids = [];
+        for (final msg in flagsRes.messages) {
+          final uidStr = msg.uid.toString();
+          serverFlags[uidStr] = msg.isSeen;
+          if (!knownUids.contains(uidStr) && msg.uid != null) {
+            missingUids.add(msg.uid!);
+          }
+        }
+
+        // Скачиваем заголовки ТОЛЬКО для тех писем, которых еще нет в телефоне
+        if (missingUids.isNotEmpty) {
+          final seq = MessageSequence.fromIds(missingUids);
+          final headersRes = await client.uidFetchMessages(seq, '(UID FLAGS ENVELOPE BODYSTRUCTURE)');
+          for (final msg in headersRes.messages) {
+            final files = msg.findContentInfo(disposition: ContentDisposition.attachment)
+                .map((info) => info.fileName ?? 'file')
+                .toList();
+            newEmails.add(CleanEmail(
+              uid: msg.uid.toString(),
+              account: cfg.email,
+              senderName: msg.from?.first.personalName ?? msg.from?.first.email ?? 'Неизвестно',
+              senderEmail: msg.from?.first.email ?? '',
+              subject: msg.decodeSubject() ?? '(Без темы)',
+              date: msg.decodeDate() ?? DateTime.now(),
+              attachments: files,
+              isRead: msg.isSeen,
+            ));
+          }
+        }
+      }
+      await client.logout();
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      rethrow;
+    }
+    return {'new': newEmails, 'flags': serverFlags};
+  }
+
+  // Пакетное удаление всех писем Корзины за одно подключение
+  static Future<void> deleteBatch(MailAccountConfig cfg, List<String> uids) async {
+    if (uids.isEmpty) return;
+    final client = ImapClient(isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      await client.selectInbox();
+
+      final seq = MessageSequence.fromIds(uids.map((u) => int.parse(u)).toList());
+      await client.uidStore(seq, [r'\Deleted'], action: StoreAction.add);
+      await client.expunge();
+      await client.logout();
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      print('Ошибка пакетного удаления: $e');
+    }
+  }
+
 
   // 2. Скачиваем и очищаем текст конкретного письма только при открытии
   static Future<String> fetchBody(MailAccountConfig cfg, String uid) async {
