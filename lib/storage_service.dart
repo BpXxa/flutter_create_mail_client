@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models.dart';
 import 'mail_service.dart';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 
 class StorageService {
   static const _accKey = 'saved_accounts';
@@ -64,5 +66,31 @@ class StorageService {
       ...data.map((s) => VirtualFolder.fromJson(jsonDecode(s))),
       trashFolder,
     ];
+  }
+    static Future<File> _getEmailsFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/emails_cache.json');
+  }
+
+  static Future<void> saveEmails(List<CleanEmail> emails) async {
+    try {
+      final file = await _getEmailsFile();
+      final jsonStr = jsonEncode(emails.map((e) => e.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи кэша писем: $e');
+    }
+  }
+
+  static Future<List<CleanEmail>> loadEmails() async {
+    try {
+      final file = await _getEmailsFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => CleanEmail.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения кэша писем: $e');
+      return [];
+    }
   }
 }
