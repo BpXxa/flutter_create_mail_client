@@ -10,8 +10,7 @@ class CleanEmail {
   bool isRead;
   bool isDeleted;
   bool isBodyLoaded;
-  String? manualFolderId;
-  DateTime? folderAssignedAt;
+  Set<String> tags; // Набор ID папок/тегов, присвоенных письму
 
   CleanEmail({
     required this.uid,
@@ -25,10 +24,40 @@ class CleanEmail {
     this.isRead = false,
     this.isDeleted = false,
     this.isBodyLoaded = false,
-    this.manualFolderId,
-    this.folderAssignedAt,
-  });
+    Set<String>? tags,
+  }) : tags = tags ?? {};
+
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'acc': account,
+        'sName': senderName,
+        'sMail': senderEmail,
+        'subj': subject,
+        'body': cleanBody,
+        'date': date.toIso8601String(),
+        'att': attachments,
+        'read': isRead,
+        'del': isDeleted,
+        'loaded': isBodyLoaded,
+        'tags': tags.toList(),
+      };
+
+  factory CleanEmail.fromJson(Map<String, dynamic> j) => CleanEmail(
+        uid: j['uid'],
+        account: j['acc'],
+        senderName: j['sName'],
+        senderEmail: j['sMail'],
+        subject: j['subj'],
+        cleanBody: j['body'] ?? '',
+        date: DateTime.parse(j['date']),
+        attachments: List<String>.from(j['att'] ?? []),
+        isRead: j['read'] ?? false,
+        isDeleted: j['del'] ?? false,
+        isBodyLoaded: j['loaded'] ?? false,
+        tags: Set<String>.from(j['tags'] ?? []),
+      );
 }
+
 
 enum FilterField { account, senderEmail, senderName, subject, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
