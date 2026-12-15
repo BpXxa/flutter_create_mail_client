@@ -58,18 +58,21 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
       _folderRules.addAll(ef.rules);
     } else {
       final initialName = mail != null ? _shortenFolderName(mail.senderName) : '';
-      _nameCtrl = TextEditingController(text: initialName);
       final match = widget.existingFolders
           .where((f) => f.name.toLowerCase() == initialName.toLowerCase())
           .firstOrNull;
       if (match != null) {
-        _selectExistingFolder(match);
+        _selectedExisting = match;
+        _isCreatingNew = false;
+        _nameCtrl = TextEditingController(text: match.name);
+        _hideFromInbox = match.hideFromInbox;
+        _folderRules.addAll(match.rules);
       } else {
         _isCreatingNew = true;
+        _nameCtrl = TextEditingController(text: initialName);
       }
     }
   }
-
   void _selectExistingFolder(VirtualFolder? folder) {
     setState(() {
       _selectedExisting = folder;
@@ -215,10 +218,10 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                 onChanged: _selectExistingFolder,
               ),
             const SizedBox(height: 12),
-            _buildConditionRow(_useSender, (v) => setState(() => _useSender = v ?? false), 'Отправитель (можно *домен.ru)', ctrl: _senderCtrl),
-            _buildConditionRow(_useSubject, (v) => setState(() => _useSubject = v ?? false), 'Тема письма', ctrl: _subjectCtrl),
-            _buildConditionRow(_useAccount, (v) => setState(() => _useAccount = v ?? false), 'Мой ящик', ctrl: _accountCtrl),
-            _buildConditionRow(_useAttachments, (v) => setState(() => _useAttachments = v ?? false), 'Есть вложения'),
+            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl),
+            _buildConditionRow(checked: _useSubject, onChanged: (v) => setState(() => _useSubject = v ?? false), label: 'Тема письма', controller: _subjectCtrl),
+            _buildConditionRow(checked: _useAccount, onChanged: (v) => setState(() => _useAccount = v ?? false), label: 'Мой ящик', controller: _accountCtrl),
+            _buildConditionRow(checked: _useAttachments, onChanged: (v) => setState(() => _useAttachments = v ?? false), label: 'Есть вложения'),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
