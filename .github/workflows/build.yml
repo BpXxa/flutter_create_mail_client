@@ -19,6 +19,11 @@ jobs:
           channel: 'stable'
           cache: true
       - run: flutter create --platforms=android .
+      - name: Cache Android debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
       - run: sed -i 's/gradlePluginPortal()/mavenCentral()\n        gradlePluginPortal()/' android/settings.gradle.kts
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <queries><intent><action android:name="android.intent.action.VIEW" \/><data android:scheme="https" \/><\/intent><\/queries>\n    <application/' android/app/src/main/AndroidManifest.xml
       - name: Cache Gradle packages
