@@ -40,14 +40,14 @@ class StorageService {
 
   static Future<void> saveFolders(List<VirtualFolder> folders) async {
     final prefs = await SharedPreferences.getInstance();
-    final custom = folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
-    await prefs.setStringList(_fldKey, custom.map((f) => jsonEncode(f.toJson())).toList());
+    final toSave = folders.where((f) => f.id != 'all' && (f.id != 'trash' || f.rules.isNotEmpty)).toList();
+    await prefs.setStringList(_fldKey, toSave.map((f) => jsonEncode(f.toJson())).toList());
   }
 
   static Future<List<VirtualFolder>> loadFolders() async {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_fldKey);
-    final trashFolder = VirtualFolder(id: 'trash', name: 'Корзина');
+    final defaultTrash = VirtualFolder(id: 'trash', name: 'Корзина');
     final defaultList = [
       VirtualFolder(id: 'all', name: 'Входящие'),
       VirtualFolder(
@@ -61,21 +61,25 @@ class StorageService {
           ),
         ],
       ),
-      trashFolder,
+      defaultTrash,
     ];
 
     if (data == null) return defaultList;
     try {
+      final parsed = data.map((s) => VirtualFolder.fromJson(jsonDecode(s))).toList();
+      final savedTrash = parsed.where((f) => f.id == 'trash').firstOrNull;
+      final custom = parsed.where((f) => f.id != 'trash').toList();
       return [
         VirtualFolder(id: 'all', name: 'Входящие'),
-        ...data.map((s) => VirtualFolder.fromJson(jsonDecode(s))),
-        trashFolder,
+        ...custom,
+        savedTrash ?? defaultTrash,
       ];
     } catch (_) {
       await prefs.remove(_fldKey);
       return defaultList;
     }
   }
+
 
     static Future<File> _getEmailsFile() async {
     final dir = await getApplicationDocumentsDirectory();
