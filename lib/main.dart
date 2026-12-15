@@ -89,39 +89,6 @@ class _InboxScreenState extends State<InboxScreen> {
     return result;
   }
 
-
-  List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
-    final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
-    if (!_groupBySender) return sorted;
-
-    final Map<String, List<CleanEmail>> groups = {};
-    for (final mail in sorted) {
-      final key = mail.senderEmail.trim().toLowerCase();
-      groups.putIfAbsent(key, () => []).add(mail);
-    }
-
-    final sortedGroups = groups.entries.toList()
-      ..sort((a, b) => b.value.first.date.compareTo(a.value.first.date));
-
-    final List<dynamic> result = [];
-    for (final entry in sortedGroups) {
-      final key = entry.key;
-      final group = entry.value;
-      final first = group.first;
-      final title = first.senderName.isNotEmpty ? first.senderName : first.senderEmail;
-      final subtitle = first.senderName.isNotEmpty && first.senderName != first.senderEmail
-          ? first.senderEmail
-          : '';
-      final isExpanded = _expandedSenders.contains(key);
-
-      result.add(_SenderHeader(key, title, subtitle, group.length, isExpanded));
-      if (isExpanded) {
-        result.addAll(group);
-      }
-    }
-    return result;
-  }
-  
   @override
   void initState() {
     super.initState();
