@@ -1,8 +1,16 @@
 import 'models.dart';
 
 class RuleEngine {
-  static void applyRulesToEmails(List<CleanEmail> emails, List<VirtualFolder> folders, {bool clearExisting = false}) {
+  static bool applyRulesToEmails(
+    List<CleanEmail> emails,
+    List<VirtualFolder> folders, {
+    bool clearExisting = false,
+    Set<String>? deletedUids,
+  }) {
     final customFolders = folders.where((f) => f.id != 'all' && f.id != 'trash' && f.rules.isNotEmpty).toList();
+    final trashFolder = folders.where((f) => f.id == 'trash' && f.rules.isNotEmpty).firstOrNull;
+    bool deletedChanged = false;
+
     for (final email in emails) {
       if (clearExisting) email.tags.clear();
       for (final folder in customFolders) {
@@ -10,8 +18,16 @@ class RuleEngine {
           email.tags.add(folder.id);
         }
       }
+      if (trashFolder != null && !email.isDeleted && _matchesFolder(email, trashFolder)) {
+        email.isDeleted = true;
+        if (deletedUids != null && deletedUids.add('${email.account}_${email.uid}')) {
+          deletedChanged = true;
+        }
+      }
     }
+    return deletedChanged;
   }
+
 
   static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
     if (targetFolder.id == 'trash') {
