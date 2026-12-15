@@ -371,27 +371,34 @@ class _InboxScreenState extends State<InboxScreen> {
                 child: Text('Папки', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               ),
               Expanded(
-                child: ListView.builder(
-                  itemCount: _folders.length,
-                  itemBuilder: (ctx, i) {
-                    final f = _folders[i];
-                    final count = RuleEngine.filterEmails(_allEmails, f, _folders).length;
-                    final icon = f.id == 'trash'
-                        ? Icons.delete_outline
-                        : (!f.hideFromInbox ? Icons.label_outline : (i == _selectedFolderIdx ? Icons.folder : Icons.folder_outlined));
-                    return ListTile(
-                      selected: i == _selectedFolderIdx,
-                      leading: Icon(icon),
-                      title: Text(f.name),
-                      trailing: Text('$count'),
-                      onTap: () {
-                        setState(() => _selectedFolderIdx = i);
-                        Navigator.pop(context);
-                      },
-                      onLongPress: (f.id == 'all' || f.id == 'trash') ? null : () {
-                        Navigator.pop(context);
-                        _confirmDeleteFolder(i);
-                      },
+                child: Builder(
+                  builder: (ctx) {
+                    final inboxIdx = _folders.indexWhere((f) => f.id == 'all');
+                    final trashIdx = _folders.indexWhere((f) => f.id == 'trash');
+                    final childIndices = <int>[];
+                    final tagIndices = <int>[];
+
+                    for (int i = 0; i < _folders.length; i++) {
+                      final f = _folders[i];
+                      if (f.id == 'all' || f.id == 'trash') continue;
+                      if (f.hideFromInbox) {
+                        childIndices.add(i);
+                      } else {
+                        tagIndices.add(i);
+                      }
+                    }
+
+                    return ListView(
+                      children: [
+                        if (inboxIdx != -1) _buildDrawerFolderTile(inboxIdx),
+                        ...childIndices.map((idx) => _buildDrawerFolderTile(idx, isChild: true)),
+                        if (tagIndices.isNotEmpty) const Divider(height: 12, indent: 16, endIndent: 16),
+                        ...tagIndices.map((idx) => _buildDrawerFolderTile(idx)),
+                        if (trashIdx != -1) ...[
+                          const Divider(height: 12, indent: 16, endIndent: 16),
+                          _buildDrawerFolderTile(trashIdx),
+                        ],
+                      ],
                     );
                   },
                 ),
@@ -527,6 +534,54 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
   }
+    Widget _buildDrawerFolderTile(int index, {bool isChild = false}) {
+    final f = _folders[index];
+    final count = RuleEngine.filterEmails(_allEmails, f, _folders).length;
+    final isSelected = index == _selectedFolderIdx;
+    final cs = Theme.of(context).colorScheme;
+
+    final IconData icon;
+    if (f.id == 'trash') {
+      icon = Icons.delete_outline;
+    } else if (f.id == 'all') {
+      icon = isSelected ? Icons.inbox : Icons.inbox_outlined;
+    } else if (!f.hideFromInbox) {
+      icon = Icons.label_outline;
+    } else {
+      icon = isSelected ? Icons.folder : Icons.folder_outlined;
+    }
+
+    return ListTile(
+      dense: isChild,
+      contentPadding: EdgeInsets.only(left: isChild ? 32 : 16, right: 16),
+      selected: isSelected,
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isChild) ...[
+            Text('└─ ', style: TextStyle(color: cs.outline, fontWeight: FontWeight.bold)),
+          ],
+          Icon(icon, size: isChild ? 20 : 24),
+        ],
+      ),
+      title: Text(
+        f.name,
+        style: TextStyle(fontWeight: f.id == 'all' || isSelected ? FontWeight.bold : FontWeight.normal),
+      ),
+      trailing: Text('$count'),
+      onTap: () {
+        setState(() => _selectedFolderIdx = index);
+        Navigator.pop(context);
+      },
+      onLongPress: (f.id == 'all' || f.id == 'trash')
+          ? null
+          : () {
+              Navigator.pop(context);
+              _confirmDeleteFolder(index);
+            },
+    );
+  }
+
     Widget _buildGroupHeader(_SenderHeader header) {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
