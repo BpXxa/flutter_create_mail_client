@@ -39,6 +39,7 @@ class _SenderHeader {
   _SenderHeader(this.key, this.title, this.subtitle, this.count, this.isExpanded);
 }
 
+
 class _InboxScreenState extends State<InboxScreen> {
   List<MailAccountConfig> _accounts = [];
   List<VirtualFolder> _folders = [VirtualFolder(id: 'all', name: 'Входящие')];
@@ -563,27 +564,57 @@ class _InboxScreenState extends State<InboxScreen> {
 
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
     final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
+    final cs = Theme.of(context).colorScheme;
+    final isUnread = !email.isRead;
+
     final tile = ListTile(
+      tileColor: isUnread ? cs.primaryContainer.withOpacity(0.18) : null,
       title: Row(
         children: [
-          Expanded(child: Text(email.senderName, style: TextStyle(fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold))),
-          if (email.attachments.isNotEmpty) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
+          if (isUnread)
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+            ),
+          Expanded(
+            child: Text(
+              email.senderName,
+              style: TextStyle(fontWeight: isUnread ? FontWeight.bold : FontWeight.normal),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (email.attachments.isNotEmpty)
+            const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
           Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
           const SizedBox(width: 6),
           Text(
             _formatShortDate(email.date),
-            style: TextStyle(fontSize: 12, fontWeight: email.isRead ? FontWeight.normal : FontWeight.bold),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
+              color: isUnread ? cs.primary : null,
+            ),
           ),
         ],
       ),
-      subtitle: Text(email.subject, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        email.subject,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal,
+          color: isUnread ? cs.onSurface : cs.onSurfaceVariant,
+        ),
+      ),
       trailing: isTrash
           ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
           : null,
       onLongPress: isTrash ? null : () => _showEmailActions(email),
       onTap: () {
         if (accCfg == null) return;
-        if (!email.isRead) {
+        if (isUnread) {
           setState(() => email.isRead = true);
           MailService.setFlag(accCfg, email.uid, r'\Seen');
           StorageService.saveEmails(_allEmails);
