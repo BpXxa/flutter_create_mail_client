@@ -102,7 +102,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final cachedEmails = await StorageService.loadEmails();
 
     // Прогоняем кэш через актуальные правила, чтобы теги всегда были свежими
-    RuleEngine.applyRulesToEmails(cachedEmails, flds);
+  final delChanged = RuleEngine.applyRulesToEmails(cachedEmails, flds, deletedUids: dels);
+  if (delChanged) StorageService.saveDeletedUids(dels);
 
     setState(() {
       _accounts = accs;
@@ -174,7 +175,8 @@ class _InboxScreenState extends State<InboxScreen> {
           for (final m in newMails) {
             m.isDeleted = _deletedUids.contains('${m.account}_${m.uid}');
           }
-          RuleEngine.applyRulesToEmails(newMails, _folders);
+           final delChanged = RuleEngine.applyRulesToEmails(newMails, _folders, deletedUids: _deletedUids);
+        if (delChanged) StorageService.saveDeletedUids(_deletedUids);
           _allEmails.addAll(newMails);
           changed = true;
         }
@@ -218,7 +220,8 @@ class _InboxScreenState extends State<InboxScreen> {
         }
       }
       if (older.isNotEmpty) {
-        RuleEngine.applyRulesToEmails(older, _folders);
+      final delChanged = RuleEngine.applyRulesToEmails(older, _folders, deletedUids: _deletedUids);
+      if (delChanged) StorageService.saveDeletedUids(_deletedUids);
         setState(() {
           _allEmails.addAll(older);
           _allEmails.sort((a, b) => b.date.compareTo(a.date));
@@ -264,34 +267,46 @@ class _InboxScreenState extends State<InboxScreen> {
   void _confirmDeleteFolder(int index) {
     final folder = _folders[index];
     if (folder.id == 'all' || folder.id == 'trash') return;
-    final folderEmails = RuleEngine.filterEmails(_allEmails, folder, _folders);
+
+    // Собираем саму папку и все её дочерние подпапки
+    final subFolders = _folders.where((f) => f.parentId == folder.id).toList();
+    final idsToRemove = {folder.id, ...subFolders.map((f) => f.id)};
+    final affectedEmails = _allEmails
+        .where((e) => !e.isDeleted && e.tags.any((t) => idsToRemove.contains(t)))
+        .toList();
+
+    final subNote = subFolders.isNotEmpty ? ' (и вложенных папок: ${subFolders.length})' : '';
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Удалить «${folder.name}»?'),
-        content: Text('Писем в папке: ${folderEmails.length}. Что сделать с письмами?'),
+        title: Text('Удалить «${folder.name}»$subNote?'),
+        content: Text('Писем в папке и подпапках: ${affectedEmails.length}. Что сделать с письмами?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
               setState(() {
-                for (final m in _allEmails) { m.tags.remove(folder.id); }
-                _folders.removeAt(index);
+                for (final m in _allEmails) {
+                  m.tags.removeWhere((t) => idsToRemove.contains(t));
+                }
+                _folders.removeWhere((f) => idsToRemove.contains(f.id));
                 _selectedFolderIdx = 0;
               });
               StorageService.saveFolders(_folders);
               StorageService.saveEmails(_allEmails);
             },
-            child: const Text('Только папку'),
+            child: const Text('Во Входящие'),
           ),
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
-              for (final m in folderEmails) { _moveToTrash(m); }
+              for (final m in affectedEmails) {
+                _moveToTrash(m);
+              }
               setState(() {
-                _folders.removeAt(index);
+                _folders.removeWhere((f) => idsToRemove.contains(f.id));
                 _selectedFolderIdx = 0;
               });
               StorageService.saveFolders(_folders);
@@ -308,10 +323,20 @@ class _InboxScreenState extends State<InboxScreen> {
       if (isUpdate) {
         final idx = _folders.indexWhere((f) => f.id == folder.id);
         if (idx != -1) _folders[idx] = folder;
+        // Если папка сама стала подпапкой, её бывшие дочерние папки поднимаем на 1-й уровень
+        if (folder.parentId != null) {
+          for (int i = 0; i < _folders.length; i++) {
+            if (_folders[i].parentId == folder.id) {
+              final c = _folders[i];
+              _folders[i] = VirtualFolder(id: c.id, name: c.name, hideFromInbox: c.hideFromInbox, rules: c.rules);
+            }
+          }
+        }
       } else {
         _folders.insert(_folders.length - 1, folder);
       }
-      RuleEngine.applyRulesToEmails(_allEmails, _folders, clearExisting: true);
+      final delChanged = RuleEngine.applyRulesToEmails(_allEmails, _folders, clearExisting: true, deletedUids: _deletedUids);
+      if (delChanged) StorageService.saveDeletedUids(_deletedUids);
     });
     StorageService.saveFolders(_folders);
     StorageService.saveEmails(_allEmails);
@@ -375,23 +400,35 @@ class _InboxScreenState extends State<InboxScreen> {
                   builder: (ctx) {
                     final inboxIdx = _folders.indexWhere((f) => f.id == 'all');
                     final trashIdx = _folders.indexWhere((f) => f.id == 'trash');
-                    final childIndices = <int>[];
+                    final level1Indices = <int>[];
                     final tagIndices = <int>[];
 
                     for (int i = 0; i < _folders.length; i++) {
                       final f = _folders[i];
                       if (f.id == 'all' || f.id == 'trash') continue;
-                      if (f.hideFromInbox) {
-                        childIndices.add(i);
-                      } else {
+                      if (!f.hideFromInbox) {
                         tagIndices.add(i);
+                      } else if (f.parentId == null) {
+                        level1Indices.add(i);
+                      }
+                    }
+
+                    final treeWidgets = <Widget>[
+                      if (inboxIdx != -1) _buildDrawerFolderTile(inboxIdx),
+                    ];
+                    for (final pIdx in level1Indices) {
+                      treeWidgets.add(_buildDrawerFolderTile(pIdx, level: 1));
+                      final pId = _folders[pIdx].id;
+                      for (int i = 0; i < _folders.length; i++) {
+                        if (_folders[i].hideFromInbox && _folders[i].parentId == pId) {
+                          treeWidgets.add(_buildDrawerFolderTile(i, level: 2));
+                        }
                       }
                     }
 
                     return ListView(
                       children: [
-                        if (inboxIdx != -1) _buildDrawerFolderTile(inboxIdx),
-                        ...childIndices.map((idx) => _buildDrawerFolderTile(idx, isChild: true)),
+                        ...treeWidgets,
                         if (tagIndices.isNotEmpty) const Divider(height: 12, indent: 16, endIndent: 16),
                         ...tagIndices.map((idx) => _buildDrawerFolderTile(idx)),
                         if (trashIdx != -1) ...[
@@ -403,6 +440,7 @@ class _InboxScreenState extends State<InboxScreen> {
                   },
                 ),
               ),
+
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
@@ -498,7 +536,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     isScrollControlled: true,
                     builder: (_) => RuleBuilderSheet(
                       sourceEmail: email,
-                      existingFolders: customFolders,
+                      existingFolders: _folders.where((f) => f.id != 'all').toList(),
                       onSave: _saveOrUpdateFolder,
                     ),
                   );
@@ -534,11 +572,12 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
   }
-    Widget _buildDrawerFolderTile(int index, {bool isChild = false}) {
+  Widget _buildDrawerFolderTile(int index, {int level = 0}) {
     final f = _folders[index];
     final count = RuleEngine.filterEmails(_allEmails, f, _folders).length;
     final isSelected = index == _selectedFolderIdx;
     final cs = Theme.of(context).colorScheme;
+    final isChild = level > 0;
 
     final IconData icon;
     if (f.id == 'trash') {
@@ -553,7 +592,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
     return ListTile(
       dense: isChild,
-      contentPadding: EdgeInsets.only(left: isChild ? 32 : 16, right: 16),
+      contentPadding: EdgeInsets.only(left: 16.0 + level * 20.0, right: 16),
       selected: isSelected,
       leading: Row(
         mainAxisSize: MainAxisSize.min,
