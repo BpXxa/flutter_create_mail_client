@@ -30,6 +30,12 @@ class InboxScreen extends StatefulWidget {
   @override
   State<InboxScreen> createState() => _InboxScreenState();
 }
+class _SenderHeader {
+  final String title;
+  final String subtitle;
+  final int count;
+  _SenderHeader(this.title, this.subtitle, this.count);
+}
 
 class _InboxScreenState extends State<InboxScreen> {
   List<MailAccountConfig> _accounts = [];
@@ -38,6 +44,33 @@ class _InboxScreenState extends State<InboxScreen> {
   List<CleanEmail> _allEmails = [];
   bool _isLoading = false;
   int _selectedFolderIdx = 0;
+  bool _groupBySender = false;
+
+  List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
+    final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
+    if (!_groupBySender) return sorted;
+
+    final Map<String, List<CleanEmail>> groups = {};
+    for (final mail in sorted) {
+      final key = mail.senderEmail.trim().toLowerCase();
+      groups.putIfAbsent(key, () => []).add(mail);
+    }
+
+    final sortedGroups = groups.values.toList()
+      ..sort((a, b) => b.first.date.compareTo(a.first.date));
+
+    final List<dynamic> result = [];
+    for (final group in sortedGroups) {
+      final first = group.first;
+      final title = first.senderName.isNotEmpty ? first.senderName : first.senderEmail;
+      final subtitle = first.senderName.isNotEmpty && first.senderName != first.senderEmail
+          ? first.senderEmail
+          : '';
+      result.add(_SenderHeader(title, subtitle, group.length));
+      result.addAll(group);
+    }
+    return result;
+  }
 
   @override
   void initState() {
@@ -287,16 +320,23 @@ class _InboxScreenState extends State<InboxScreen> {
     final currentFolder = _folders[_selectedFolderIdx];
     final isTrash = currentFolder.id == 'trash';
     final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder, _folders);
+    final displayItems = _buildDisplayItems(visibleEmails);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(currentFolder.name, style: const TextStyle(fontWeight: FontWeight.bold)),
         actions: [
+          IconButton(
+            icon: Icon(_groupBySender ? Icons.sort : Icons.people_alt_outlined),
+            tooltip: _groupBySender ? 'Сортировать по дате' : 'Группировать по отправителю',
+            onPressed: () => setState(() => _groupBySender = !_groupBySender),
+          ),
           if (isTrash && visibleEmails.isNotEmpty)
             IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Очистить корзину', onPressed: _emptyTrash),
           IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
         ],
       ),
+
       drawer: Drawer(
         child: SafeArea(
           child: Column(
@@ -372,13 +412,18 @@ class _InboxScreenState extends State<InboxScreen> {
         children: [
           if (_isLoading) const LinearProgressIndicator(),
           Expanded(
-            child: visibleEmails.isEmpty
+            child: displayItems.isEmpty
                 ? Center(child: Text(isTrash ? 'Корзина пуста' : 'Нет писем'))
                 : ListView.separated(
-                    itemCount: visibleEmails.length + (isTrash ? 0 : 1),
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemCount: displayItems.length + (isTrash ? 0 : 1),
+                    separatorBuilder: (_, idx) {
+                      if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
+                        return const SizedBox.shrink();
+                      }
+                      return const Divider(height: 1);
+                    },
                     itemBuilder: (ctx, i) {
-                      if (i == visibleEmails.length) {
+                      if (i == displayItems.length) {
                         return Padding(
                           padding: const EdgeInsets.all(16),
                           child: OutlinedButton.icon(
@@ -388,7 +433,11 @@ class _InboxScreenState extends State<InboxScreen> {
                           ),
                         );
                       }
-                      return _buildEmailTile(visibleEmails[i], isTrash);
+                      final item = displayItems[i];
+                      if (item is _SenderHeader) {
+                        return _buildGroupHeader(item);
+                      }
+                      return _buildEmailTile(item as CleanEmail, isTrash);
                     },
                   ),
           ),
@@ -451,6 +500,38 @@ class _InboxScreenState extends State<InboxScreen> {
       return '${two(local.day)}.${two(local.month)}';
     }
     return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
+  }
+  Widget _buildGroupHeader(_SenderHeader header) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      color: cs.surfaceContainerHighest.withOpacity(0.55),
+      child: Row(
+        children: [
+          Icon(Icons.person_outline, size: 16, color: cs.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              header.subtitle.isEmpty ? header.title : '${header.title} (${header.subtitle})',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.primary),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: cs.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '${header.count}',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onPrimaryContainer),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
