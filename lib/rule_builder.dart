@@ -185,3 +185,97 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
       ),
     );
   }
+  @override
+  Widget build(BuildContext context) {
+    final isTrash = _selectedExisting?.id == 'trash';
+    // Для родительской папки доступны только корневые сортирующие папки (1-й уровень), кроме текущей
+    final possibleParents = widget.existingFolders
+        .where((f) => f.id != 'trash' && f.hideFromInbox && f.parentId == null && f.id != _selectedExisting?.id)
+        .toList();
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.editFolder != null ? 'Редактирование папки' : 'Фильтр для писем', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            if ((widget.editFolder != null && !isTrash) || _isCreatingNew)
+              TextField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Название папки',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: (widget.editFolder == null && widget.existingFolders.isNotEmpty)
+                      ? IconButton(
+                          icon: const Icon(Icons.list),
+                          tooltip: 'Выбрать из существующих папок',
+                          onPressed: () => setState(() {
+                            _isCreatingNew = false;
+                            _selectExistingFolder(widget.existingFolders.first);
+                          }),
+                        )
+                      : null,
+                ),
+              )
+            else
+              DropdownButtonFormField<VirtualFolder?>(
+                value: _selectedExisting,
+                decoration: const InputDecoration(labelText: 'Папка назначения', border: OutlineInputBorder(), isDense: true),
+                items: [
+                  if (widget.editFolder == null)
+                    const DropdownMenuItem(value: null, child: Text('+ Создать новую папку')),
+                  ...widget.existingFolders.map((f) => DropdownMenuItem(value: f, child: Text(f.name))),
+                ],
+                onChanged: widget.editFolder != null ? null : _selectExistingFolder,
+              ),
+            if (!isTrash && _hideFromInbox && possibleParents.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                value: possibleParents.any((p) => p.id == _parentId) ? _parentId : null,
+                decoration: const InputDecoration(labelText: 'Родительская папка', border: OutlineInputBorder(), isDense: true),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('Входящие (корень)')),
+                  ...possibleParents.map((p) => DropdownMenuItem(value: p.id, child: Text(p.name))),
+                ],
+                onChanged: (v) => setState(() => _parentId = v),
+              ),
+            ],
+            const SizedBox(height: 12),
+            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl),
+            _buildConditionRow(checked: _useSubject, onChanged: (v) => setState(() => _useSubject = v ?? false), label: 'Тема письма', controller: _subjectCtrl),
+            _buildConditionRow(checked: _useAccount, onChanged: (v) => setState(() => _useAccount = v ?? false), label: 'Мой ящик', controller: _accountCtrl),
+            _buildConditionRow(checked: _useAttachments, onChanged: (v) => setState(() => _useAttachments = v ?? false), label: 'Есть вложения'),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Совпадение:', style: TextStyle(fontSize: 13)),
+                ChoiceChip(label: const Text('Все (И)'), selected: _ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = true)),
+                ChoiceChip(label: const Text('Любое (ИЛИ)'), selected: !_ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = false)),
+              ],
+            ),
+            if (!isTrash)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Скрывать письма из «Входящих»'),
+                value: _hideFromInbox,
+                onChanged: (v) => setState(() {
+                  _hideFromInbox = v;
+                  if (!v) _parentId = null;
+                }),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(onPressed: _save, child: const Text('Сохранить')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
