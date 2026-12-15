@@ -47,8 +47,48 @@ class _InboxScreenState extends State<InboxScreen> {
   List<CleanEmail> _allEmails = [];
   bool _isLoading = false;
   int _selectedFolderIdx = 0;
-  bool _groupBySender = false;
+    bool _groupBySender = false;
   final Set<String> _expandedSenders = {};
+  List<String> _senderOrder = [];
+
+  List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
+    final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
+    if (!_groupBySender) return sorted;
+
+    final Map<String, List<CleanEmail>> groups = {};
+    for (final mail in sorted) {
+      final key = mail.senderEmail.trim().toLowerCase();
+      groups.putIfAbsent(key, () => []).add(mail);
+    }
+
+    // Удаляем из сохранённого порядка тех отправителей, у которых больше нет писем
+    _senderOrder.removeWhere((key) => !groups.containsKey(key));
+
+    // Новых отправителей (которых еще нет в _senderOrder) сортируем по дате и ставим в начало
+    final newKeys = groups.keys.where((k) => !_senderOrder.contains(k)).toList()
+      ..sort((a, b) => groups[b]!.first.date.compareTo(groups[a]!.first.date));
+    if (newKeys.isNotEmpty) {
+      _senderOrder.insertAll(0, newKeys);
+    }
+
+    final List<dynamic> result = [];
+    for (final key in _senderOrder) {
+      final group = groups[key]!;
+      final first = group.first;
+      final title = first.senderName.isNotEmpty ? first.senderName : first.senderEmail;
+      final subtitle = first.senderName.isNotEmpty && first.senderName != first.senderEmail
+          ? first.senderEmail
+          : '';
+      final isExpanded = _expandedSenders.contains(key);
+
+      result.add(_SenderHeader(key, title, subtitle, group.length, isExpanded));
+      if (isExpanded) {
+        result.addAll(group);
+      }
+    }
+    return result;
+  }
+
 
   List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
     final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
@@ -175,9 +215,11 @@ class _InboxScreenState extends State<InboxScreen> {
 
       if (changed) {
         _allEmails.sort((a, b) => b.date.compareTo(a.date));
+        _senderOrder.clear();
         setState(() {});
         await StorageService.saveEmails(_allEmails);
       }
+
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)));
@@ -339,8 +381,13 @@ class _InboxScreenState extends State<InboxScreen> {
           IconButton(
             icon: Icon(_groupBySender ? Icons.sort : Icons.people_alt_outlined),
             tooltip: _groupBySender ? 'Сортировать по дате' : 'Группировать по отправителю',
-            onPressed: () => setState(() => _groupBySender = !_groupBySender),
+            onPressed: () => setState(() {
+              _groupBySender = !_groupBySender;
+              _senderOrder.clear();
+              _expandedSenders.clear();
+            }),
           ),
+
           if (isTrash && visibleEmails.isNotEmpty)
             IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Очистить корзину', onPressed: _emptyTrash),
           IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
