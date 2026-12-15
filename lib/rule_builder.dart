@@ -21,29 +21,23 @@ class RuleBuilderSheet extends StatefulWidget {
 
 class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
   late final TextEditingController _nameCtrl;
+  bool _isCreatingNew = true;
+  VirtualFolder? _selectedExisting;
   bool _hideFromInbox = true;
   final List<FilterRule> _folderRules = [];
-  VirtualFolder? _selectedExisting;
 
-  // Быстрые переключатели из письма
+  bool _ruleMatchAll = true;
   bool _useSender = false;
   late final TextEditingController _senderCtrl;
   bool _useSubject = false;
   late final TextEditingController _subjectCtrl;
   bool _useAccount = false;
-
-  // Расширенные условия
-  bool _showAdvanced = false;
-  bool _ruleMatchAll = true;
-  final List<RuleCondition> _extraConditions = [];
-  FilterField _selectedField = FilterField.senderEmail;
-  FilterOperator _selectedOp = FilterOperator.regex;
-  final _valCtrl = TextEditingController();
+  late final TextEditingController _accountCtrl;
+  bool _useAttachments = false;
 
   String _shortenFolderName(String raw) {
     final cleaned = raw.split(RegExp(r'\s*[—–\-:|]\s*')).first.trim();
-    if (cleaned.length <= 24) return cleaned;
-    return cleaned.substring(0, 24).trim();
+    return cleaned.length <= 24 ? cleaned : cleaned.substring(0, 24).trim();
   }
 
   @override
@@ -52,12 +46,13 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     final mail = widget.sourceEmail;
     _senderCtrl = TextEditingController(text: mail?.senderEmail ?? '');
     _subjectCtrl = TextEditingController(text: mail?.subject ?? '');
+    _accountCtrl = TextEditingController(text: mail?.account ?? '');
     _useSender = mail != null && mail.senderEmail.isNotEmpty;
-    _showAdvanced = mail == null;
 
     final ef = widget.editFolder;
     if (ef != null) {
       _selectedExisting = ef;
+      _isCreatingNew = false;
       _nameCtrl = TextEditingController(text: ef.name);
       _hideFromInbox = ef.hideFromInbox;
       _folderRules.addAll(ef.rules);
@@ -67,7 +62,11 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
       final match = widget.existingFolders
           .where((f) => f.name.toLowerCase() == initialName.toLowerCase())
           .firstOrNull;
-      if (match != null) _selectExistingFolder(match);
+      if (match != null) {
+        _selectExistingFolder(match);
+      } else {
+        _isCreatingNew = true;
+      }
     }
   }
 
@@ -75,22 +74,66 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     setState(() {
       _selectedExisting = folder;
       if (folder != null) {
+        _isCreatingNew = false;
         _nameCtrl.text = folder.name;
         _hideFromInbox = folder.hideFromInbox;
         _folderRules
           ..clear()
           ..addAll(folder.rules);
       } else {
+        _isCreatingNew = true;
         _folderRules.clear();
       }
     });
   }
-  Widget _buildQuickField({
+
+  void _save() {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) return;
+
+    final List<RuleCondition> conditions = [];
+    if (_useSender && _senderCtrl.text.trim().isNotEmpty) {
+      conditions.add(RuleCondition(field: FilterField.senderEmail, operator: FilterOperator.regex, value: _senderCtrl.text.trim()));
+    }
+    if (_useSubject && _subjectCtrl.text.trim().isNotEmpty) {
+      conditions.add(RuleCondition(field: FilterField.subject, operator: FilterOperator.regex, value: _subjectCtrl.text.trim()));
+    }
+    if (_useAccount && _accountCtrl.text.trim().isNotEmpty) {
+      conditions.add(RuleCondition(field: FilterField.account, operator: FilterOperator.regex, value: _accountCtrl.text.trim()));
+    }
+    if (_useAttachments) {
+      conditions.add(RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true'));
+    }
+
+    if (conditions.isNotEmpty) {
+      _folderRules.add(FilterRule(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        matchAll: _ruleMatchAll,
+        conditions: conditions,
+      ));
+    }
+    if (_folderRules.isEmpty) return;
+
+    final target = _selectedExisting ??
+        widget.existingFolders.where((f) => f.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+
+    widget.onSave(
+      VirtualFolder(
+        id: target?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        name: name,
+        hideFromInbox: _hideFromInbox,
+        rules: _folderRules,
+      ),
+      target != null,
+    );
+    Navigator.pop(context);
+  }
+
+  Widget _buildConditionRow({
     required bool checked,
     required ValueChanged<bool?> onChanged,
     required String label,
     TextEditingController? controller,
-    String? staticText,
   }) {
     final cs = Theme.of(context).colorScheme;
     return Container(
@@ -121,7 +164,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                     onTap: () => onChanged(!checked),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-                      child: Text('$label: $staticText', overflow: TextOverflow.ellipsis),
+                      child: Text(label),
                     ),
                   ),
           ),
@@ -131,50 +174,8 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     );
   }
 
-  void _save() {
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
-
-    final List<RuleCondition> conditions = [..._extraConditions];
-    if (_useSender && _senderCtrl.text.trim().isNotEmpty) {
-      conditions.add(RuleCondition(field: FilterField.senderEmail, operator: FilterOperator.regex, value: _senderCtrl.text.trim()));
-    }
-    if (_useSubject && _subjectCtrl.text.trim().isNotEmpty) {
-      conditions.add(RuleCondition(field: FilterField.subject, operator: FilterOperator.regex, value: _subjectCtrl.text.trim()));
-    }
-    if (_useAccount && widget.sourceEmail != null) {
-      conditions.add(RuleCondition(field: FilterField.account, operator: FilterOperator.equals, value: widget.sourceEmail!.account));
-    }
-    if (_valCtrl.text.trim().isNotEmpty) {
-      conditions.add(RuleCondition(field: _selectedField, operator: _selectedOp, value: _valCtrl.text.trim()));
-    }
-
-    if (conditions.isNotEmpty) {
-      _folderRules.add(FilterRule(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        matchAll: _ruleMatchAll,
-        conditions: conditions,
-      ));
-    }
-    if (_folderRules.isEmpty) return;
-
-    final target = _selectedExisting ??
-        widget.existingFolders.where((f) => f.name.toLowerCase() == name.toLowerCase()).firstOrNull;
-
-    widget.onSave(
-      VirtualFolder(
-        id: target?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
-        name: name,
-        hideFromInbox: _hideFromInbox,
-        rules: _folderRules,
-      ),
-      target != null,
-    );
-    Navigator.pop(context);
-  }
   @override
   Widget build(BuildContext context) {
-    final mail = widget.sourceEmail;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
@@ -183,75 +184,51 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.editFolder != null ? 'Редактирование папки' : 'Фильтр для писем', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (widget.editFolder == null) ...[
-              const SizedBox(height: 10),
+            const SizedBox(height: 10),
+            if (widget.editFolder != null || _isCreatingNew)
+              TextField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Название папки',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: (widget.editFolder == null && widget.existingFolders.isNotEmpty)
+                      ? IconButton(
+                          icon: const Icon(Icons.list),
+                          tooltip: 'Выбрать из существующих папок',
+                          onPressed: () => setState(() {
+                            _isCreatingNew = false;
+                            _selectExistingFolder(widget.existingFolders.first);
+                          }),
+                        )
+                      : null,
+                ),
+              )
+            else
               DropdownButtonFormField<VirtualFolder?>(
                 value: _selectedExisting,
                 decoration: const InputDecoration(labelText: 'Папка назначения', border: OutlineInputBorder(), isDense: true),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('+ Создать новую папку')),
-                  ...widget.existingFolders.map((f) => DropdownMenuItem(value: f, child: Text('В папку: ${f.name}'))),
+                  ...widget.existingFolders.map((f) => DropdownMenuItem(value: f, child: Text(f.name))),
                 ],
                 onChanged: _selectExistingFolder,
               ),
-            ],
-            if (_selectedExisting == null) ...[
-              const SizedBox(height: 10),
-              TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Название папки', border: OutlineInputBorder(), isDense: true)),
-            ],
-            if (mail != null) ...[
-              const SizedBox(height: 12),
-              _buildQuickField(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl),
-              _buildQuickField(checked: _useSubject, onChanged: (v) => setState(() => _useSubject = v ?? false), label: 'Тема письма', controller: _subjectCtrl),
-              _buildQuickField(checked: _useAccount, onChanged: (v) => setState(() => _useAccount = v ?? false), label: 'Только для ящика', staticText: mail.account.split('@').first),
-            ],
-            if (_folderRules.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text('Уже в папке правил: ${_folderRules.length} (нажмите в редакторе, чтобы изменить)', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            ],
-            TextButton.icon(
-              onPressed: () => setState(() => _showAdvanced = !_showAdvanced),
-              icon: Icon(_showAdvanced ? Icons.expand_less : Icons.tune, size: 18),
-              label: Text(_showAdvanced ? 'Скрыть доп. условия' : 'Доп. условия (И/ИЛИ, вложения)'),
+            const SizedBox(height: 12),
+            _buildConditionRow(_useSender, (v) => setState(() => _useSender = v ?? false), 'Отправитель (можно *домен.ru)', ctrl: _senderCtrl),
+            _buildConditionRow(_useSubject, (v) => setState(() => _useSubject = v ?? false), 'Тема письма', ctrl: _subjectCtrl),
+            _buildConditionRow(_useAccount, (v) => setState(() => _useAccount = v ?? false), 'Мой ящик', ctrl: _accountCtrl),
+            _buildConditionRow(_useAttachments, (v) => setState(() => _useAttachments = v ?? false), 'Есть вложения'),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Совпадение:', style: TextStyle(fontSize: 13)),
+                ChoiceChip(label: const Text('Все (И)'), selected: _ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = true)),
+                ChoiceChip(label: const Text('Любое (ИЛИ)'), selected: !_ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = false)),
+              ],
             ),
-            if (_showAdvanced) ...[
-              Wrap(
-                spacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text('Совпадение:', style: TextStyle(fontSize: 13)),
-                  ChoiceChip(label: const Text('Все (И)'), selected: _ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = true)),
-                  ChoiceChip(label: const Text('Любое (ИЛИ)'), selected: !_ruleMatchAll, onSelected: (_) => setState(() => _ruleMatchAll = false)),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(child: DropdownButton<FilterField>(isExpanded: true, value: _selectedField, items: FilterField.values.map((f) => DropdownMenuItem(value: f, child: Text(f.name))).toList(), onChanged: (v) => setState(() => _selectedField = v!))),
-                  const SizedBox(width: 8),
-                  Expanded(child: DropdownButton<FilterOperator>(isExpanded: true, value: _selectedOp, items: FilterOperator.values.map((o) => DropdownMenuItem(value: o, child: Text(o.name))).toList(), onChanged: (v) => setState(() => _selectedOp = v!))),
-                ],
-              ),
-              Row(
-                children: [
-                  Expanded(child: TextField(controller: _valCtrl, decoration: const InputDecoration(hintText: 'Значение или *маска'))),
-                  IconButton.filled(
-                    onPressed: () {
-                      if (_valCtrl.text.trim().isEmpty && _selectedField != FilterField.hasAttachments) return;
-                      setState(() {
-                        _extraConditions.add(RuleCondition(field: _selectedField, operator: _selectedOp, value: _selectedField == FilterField.hasAttachments ? 'true' : _valCtrl.text.trim()));
-                        _valCtrl.clear();
-                      });
-                    },
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 6,
-                children: _extraConditions.map((c) => InputChip(label: Text('${c.field.name}: "${c.value}"'), onDeleted: () => setState(() => _extraConditions.remove(c)))).toList(),
-              ),
-            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Скрывать письма из «Входящих»'),
@@ -268,3 +245,4 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     );
   }
 }
+
