@@ -31,10 +31,12 @@ class InboxScreen extends StatefulWidget {
   State<InboxScreen> createState() => _InboxScreenState();
 }
 class _SenderHeader {
+  final String key;
   final String title;
   final String subtitle;
   final int count;
-  _SenderHeader(this.title, this.subtitle, this.count);
+  final bool isExpanded;
+  _SenderHeader(this.key, this.title, this.subtitle, this.count, this.isExpanded);
 }
 
 class _InboxScreenState extends State<InboxScreen> {
@@ -45,6 +47,7 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isLoading = false;
   int _selectedFolderIdx = 0;
   bool _groupBySender = false;
+  final Set<String> _expandedSenders = {};
 
   List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
     final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
@@ -56,22 +59,28 @@ class _InboxScreenState extends State<InboxScreen> {
       groups.putIfAbsent(key, () => []).add(mail);
     }
 
-    final sortedGroups = groups.values.toList()
-      ..sort((a, b) => b.first.date.compareTo(a.first.date));
+    final sortedGroups = groups.entries.toList()
+      ..sort((a, b) => b.value.first.date.compareTo(a.value.first.date));
 
     final List<dynamic> result = [];
-    for (final group in sortedGroups) {
+    for (final entry in sortedGroups) {
+      final key = entry.key;
+      final group = entry.value;
       final first = group.first;
       final title = first.senderName.isNotEmpty ? first.senderName : first.senderEmail;
       final subtitle = first.senderName.isNotEmpty && first.senderName != first.senderEmail
           ? first.senderEmail
           : '';
-      result.add(_SenderHeader(title, subtitle, group.length));
-      result.addAll(group);
+      final isExpanded = _expandedSenders.contains(key);
+
+      result.add(_SenderHeader(key, title, subtitle, group.length, isExpanded));
+      if (isExpanded) {
+        result.addAll(group);
+      }
     }
     return result;
   }
-
+  
   @override
   void initState() {
     super.initState();
@@ -418,10 +427,12 @@ class _InboxScreenState extends State<InboxScreen> {
                     itemCount: displayItems.length + (isTrash ? 0 : 1),
                     separatorBuilder: (_, idx) {
                       if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
-                        return const SizedBox.shrink();
+                        final header = displayItems[idx] as _SenderHeader;
+                        if (header.isExpanded) return const SizedBox.shrink();
                       }
                       return const Divider(height: 1);
                     },
+                  
                     itemBuilder: (ctx, i) {
                       if (i == displayItems.length) {
                         return Padding(
@@ -501,38 +512,54 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
   }
-  Widget _buildGroupHeader(_SenderHeader header) {
+    Widget _buildGroupHeader(_SenderHeader header) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      color: cs.surfaceContainerHighest.withOpacity(0.55),
-      child: Row(
-        children: [
-          Icon(Icons.person_outline, size: 16, color: cs.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              header.subtitle.isEmpty ? header.title : '${header.title} (${header.subtitle})',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.primary),
-              overflow: TextOverflow.ellipsis,
+    return InkWell(
+      onTap: () {
+        setState(() {
+          if (header.isExpanded) {
+            _expandedSenders.remove(header.key);
+          } else {
+            _expandedSenders.add(header.key);
+          }
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+        color: cs.surfaceContainerHighest.withOpacity(0.55),
+        child: Row(
+          children: [
+            Icon(
+              header.isExpanded ? Icons.expand_more : Icons.chevron_right,
+              size: 20,
+              color: cs.primary,
             ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: cs.primaryContainer,
-              borderRadius: BorderRadius.circular(12),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                header.subtitle.isEmpty ? header.title : '${header.title} (${header.subtitle})',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.primary),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            child: Text(
-              '${header.count}',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onPrimaryContainer),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${header.count}',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onPrimaryContainer),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+
 
   Widget _buildEmailTile(CleanEmail email, bool isTrash) {
     final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
