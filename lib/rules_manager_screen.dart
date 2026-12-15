@@ -21,7 +21,10 @@ class RulesManagerScreen extends StatefulWidget {
 class _RulesManagerScreenState extends State<RulesManagerScreen> {
   @override
   Widget build(BuildContext context) {
-    final customFolders = widget.folders.where((f) => f.id != 'all' && f.id != 'trash').toList();
+    final editableFolders = widget.folders
+        .where((f) => f.id != 'all' && (f.id != 'trash' || f.rules.isNotEmpty))
+        .toList();
+    final selectableTargets = widget.folders.where((f) => f.id != 'all').toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Редактор правил')),
@@ -32,7 +35,7 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
           context: context,
           isScrollControlled: true,
           builder: (_) => RuleBuilderSheet(
-            existingFolders: customFolders,
+            existingFolders: selectableTargets,
             onSave: (f, isUpd) {
               widget.onSaveFolder(f, isUpd);
               setState(() {});
@@ -40,13 +43,14 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
           ),
         ),
       ),
-      body: customFolders.isEmpty
+      body: editableFolders.isEmpty
           ? const Center(child: Text('Пока нет пользовательских правил'))
           : ListView.builder(
               padding: const EdgeInsets.only(bottom: 80),
-              itemCount: customFolders.length,
+              itemCount: editableFolders.length,
               itemBuilder: (ctx, i) {
-                final folder = customFolders[i];
+                final folder = editableFolders[i];
+                final isTrash = folder.id == 'trash';
                 return Card(
                   margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: Padding(
@@ -56,7 +60,7 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                       children: [
                         Row(
                           children: [
-                            Icon(folder.hideFromInbox ? Icons.folder : Icons.label_outline, size: 20),
+                            Icon(isTrash ? Icons.delete_outline : (folder.hideFromInbox ? Icons.folder : Icons.label_outline), size: 20),
                             const SizedBox(width: 8),
                             Expanded(child: Text(folder.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
                             IconButton(
@@ -67,6 +71,7 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                                 isScrollControlled: true,
                                 builder: (_) => RuleBuilderSheet(
                                   editFolder: folder,
+                                  existingFolders: selectableTargets,
                                   onSave: (f, isUpd) {
                                     widget.onSaveFolder(f, isUpd);
                                     setState(() {});
@@ -74,14 +79,15 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                                 ),
                               ),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, color: Colors.red),
-                              tooltip: 'Удалить папку',
-                              onPressed: () {
-                                widget.onDeleteFolder(folder);
-                                setState(() {});
-                              },
-                            ),
+                            if (!isTrash)
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                tooltip: 'Удалить папку',
+                                onPressed: () {
+                                  widget.onDeleteFolder(folder);
+                                  setState(() {});
+                                },
+                              ),
                           ],
                         ),
                         const Divider(),
