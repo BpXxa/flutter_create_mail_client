@@ -31,15 +31,35 @@ class MailService {
       final mailbox = await client.selectInbox();
 
       FetchImapResult fetchResult;
+      if (mailbox.messagesExists == 0) {
+        await client.logout();
+        return [];
+      }
+
+      FetchImapResult fetchResult;
       if (beforeUid != null && beforeUid > 1) {
-        final start = (beforeUid - limit).clamp(1, beforeUid - 1);
-        final seq = MessageSequence.fromRange(start, beforeUid - 1);
-        fetchResult = await client.uidFetchMessages(seq, '(UID FLAGS ENVELOPE BODYSTRUCTURE)');
-      } else {
-        if (mailbox.messagesExists == 0) {
+        // Узнаём порядковый номер (sequenceId) самого старого скачанного письма по его UID
+        final refRes = await client.uidFetchMessages(
+          MessageSequence.fromId(beforeUid),
+          '(UID)',
+        );
+        final seqNum = refRes.messages.isNotEmpty ? refRes.messages.first.sequenceId : null;
+        if (seqNum == null || seqNum <= 1) {
           await client.logout();
           return [];
         }
+        final endSeq = seqNum - 1;
+        final startSeq = (endSeq - limit + 1).clamp(1, endSeq);
+        fetchResult = await client.fetchMessages(
+          MessageSequence.fromRange(startSeq, endSeq),
+          '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
+        );
+      } else {
+        fetchResult = await client.fetchRecentMessages(
+          messageCount: limit,
+          criteria: '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
+        );
+      }
         fetchResult = await client.fetchRecentMessages(
           messageCount: limit,
           criteria: '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
