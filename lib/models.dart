@@ -5,13 +5,13 @@ class CleanEmail {
   final String senderEmail;
   final String subject;
   String cleanBody;
-  String rawHtml; // Оригинальный HTML для сложных писем
+  String rawHtml;
   final DateTime date;
   final List<String> attachments;
   bool isRead;
-  bool isDeleted;
   bool isBodyLoaded;
-  Set<String> tags;
+  String folderId; // 'all' (Входящие), 'trash' (Корзина) или ID папки
+  Set<String> sliceTags; // Дополнительные срезы (например, 'files')
 
   CleanEmail({
     required this.uid,
@@ -24,11 +24,10 @@ class CleanEmail {
     required this.date,
     this.attachments = const [],
     this.isRead = false,
-    this.isDeleted = false,
     this.isBodyLoaded = false,
-    Set<String>? tags,
-  }) : tags = tags ?? {};
-
+    this.folderId = 'all',
+    Set<String>? sliceTags,
+  }) : sliceTags = sliceTags ?? {};
 
   Map<String, dynamic> toJson() => {
         'uid': uid,
@@ -40,26 +39,32 @@ class CleanEmail {
         'date': date.toIso8601String(),
         'att': attachments,
         'read': isRead,
-        'del': isDeleted,
         'loaded': isBodyLoaded,
-        'tags': tags.toList(),
+        'folderId': folderId,
+        'slices': sliceTags.toList(),
       };
 
-  factory CleanEmail.fromJson(Map<String, dynamic> j) => CleanEmail(
-        uid: j['uid'],
-        account: j['acc'],
-        senderName: j['sName'],
-        senderEmail: j['sMail'],
-        subject: j['subj'],
-        cleanBody: j['body'] ?? '',
-        date: DateTime.parse(j['date']),
-        attachments: List<String>.from(j['att'] ?? []),
-        isRead: j['read'] ?? false,
-        isDeleted: j['del'] ?? false,
-        isBodyLoaded: j['loaded'] ?? false,
-        tags: Set<String>.from(j['tags'] ?? []),
-      );
+  factory CleanEmail.fromJson(Map<String, dynamic> j) {
+    // Плавная миграция со старого формата кэша (del / tags)
+    String fId = j['folderId'] ?? 'all';
+    if (j['folderId'] == null && j['del'] == true) fId = 'trash';
+    return CleanEmail(
+      uid: j['uid'],
+      account: j['acc'],
+      senderName: j['sName'],
+      senderEmail: j['sMail'],
+      subject: j['subj'],
+      cleanBody: j['body'] ?? '',
+      date: DateTime.parse(j['date']),
+      attachments: List<String>.from(j['att'] ?? []),
+      isRead: j['read'] ?? false,
+      isBodyLoaded: j['loaded'] ?? false,
+      folderId: fId,
+      sliceTags: Set<String>.from(j['slices'] ?? j['tags'] ?? []),
+    );
+  }
 }
+
 enum FilterField { account, senderEmail, senderName, subject, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
 
@@ -84,17 +89,9 @@ class FilterRule {
   final bool matchAll;
   final List<RuleCondition> conditions;
 
-  FilterRule({
-    required this.id,
-    this.matchAll = true,
-    required this.conditions,
-  });
+  FilterRule({required this.id, this.matchAll = true, required this.conditions});
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'matchAll': matchAll,
-        'conds': conditions.map((c) => c.toJson()).toList(),
-      };
+  Map<String, dynamic> toJson() => {'id': id, 'matchAll': matchAll, 'conds': conditions.map((c) => c.toJson()).toList()};
 
   factory FilterRule.fromJson(Map<String, dynamic> j) => FilterRule(
         id: j['id'],
@@ -107,31 +104,30 @@ class VirtualFolder {
   final String id;
   final String name;
   final bool hideFromInbox;
-  final String? parentId;
   final List<FilterRule> rules;
 
-  VirtualFolder({
-    required this.id,
-    required this.name,
-    this.hideFromInbox = true,
-    this.parentId,
-    this.rules = const [],
-  });
+  VirtualFolder({required this.id, required this.name, this.hideFromInbox = true, this.rules = const []});
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'hide': hideFromInbox,
-        if (parentId != null) 'parentId': parentId,
-        'rules': rules.map((r) => r.toJson()).toList(),
-      };
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'hide': hideFromInbox, 'rules': rules.map((r) => r.toJson()).toList()};
 
   factory VirtualFolder.fromJson(Map<String, dynamic> j) => VirtualFolder(
         id: j['id'],
         name: j['name'],
         hideFromInbox: j['hide'] ?? true,
-        parentId: j['parentId'],
         rules: (j['rules'] as List).map((r) => FilterRule.fromJson(r)).toList(),
       );
 }
 
+class MenuNode {
+  final String folderId;
+  final List<String> childIds;
+
+  MenuNode({required this.folderId, List<String>? childIds}) : childIds = childIds ?? [];
+
+  Map<String, dynamic> toJson() => {'id': folderId, 'children': childIds};
+
+  factory MenuNode.fromJson(Map<String, dynamic> j) => MenuNode(
+        folderId: j['id'],
+        childIds: List<String>.from(j['children'] ?? []),
+      );
+}
