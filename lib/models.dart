@@ -10,8 +10,8 @@ class CleanEmail {
   final List<String> attachments;
   bool isRead;
   bool isBodyLoaded;
-  String folderId; // 'all' (Входящие), 'trash' (Корзина) или ID папки
-  Set<String> sliceTags; // Дополнительные срезы (например, 'files')
+  String folderId;
+  Set<String> sliceTags;
 
   CleanEmail({
     required this.uid,
@@ -45,9 +45,18 @@ class CleanEmail {
       };
 
   factory CleanEmail.fromJson(Map<String, dynamic> j) {
-    // Плавная миграция со старого формата кэша (del / tags)
     String fId = j['folderId'] ?? 'all';
-    if (j['folderId'] == null && j['del'] == true) fId = 'trash';
+    final Set<String> slices = Set<String>.from(j['slices'] ?? []);
+    if (j['folderId'] == null) {
+      if (j['del'] == true) {
+        fId = 'trash';
+      } else if (j['tags'] is List) {
+        final oldTags = List<String>.from(j['tags']);
+        if (oldTags.contains('files')) slices.add('files');
+        final folderTag = oldTags.where((t) => t != 'files').firstOrNull;
+        if (folderTag != null) fId = folderTag;
+      }
+    }
     return CleanEmail(
       uid: j['uid'],
       account: j['acc'],
@@ -60,11 +69,10 @@ class CleanEmail {
       isRead: j['read'] ?? false,
       isBodyLoaded: j['loaded'] ?? false,
       folderId: fId,
-      sliceTags: Set<String>.from(j['slices'] ?? j['tags'] ?? []),
+      sliceTags: slices,
     );
   }
 }
-
 enum FilterField { account, senderEmail, senderName, subject, hasAttachments }
 enum FilterOperator { contains, notContains, equals, regex }
 
@@ -107,12 +115,6 @@ class FilterRule {
         conditions: (j['conds'] as List).map((c) => RuleCondition.fromJson(c)).toList(),
       );
 }
-
-class VirtualFolder {
-  final String id;
-  final String name;
-  final bool hideFromInbox;
-  final List<FilterRule> rules;
 
 class VirtualFolder {
   final String id;
