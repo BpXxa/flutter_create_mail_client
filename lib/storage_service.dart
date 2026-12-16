@@ -1,13 +1,14 @@
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'models.dart';
-import 'mail_service.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'mail_service.dart';
+import 'models.dart';
 
 class StorageService {
   static const _accKey = 'saved_accounts';
   static const _fldKey = 'saved_folders';
+  static const _delKey = 'deleted_uids';
 
   static Future<void> saveAccounts(List<MailAccountConfig> list) async {
     final prefs = await SharedPreferences.getInstance();
@@ -25,8 +26,6 @@ class StorageService {
       return MailAccountConfig(email: m['email'], password: m['pass'], imapHost: m['imap'], smtpHost: m['smtp']);
     }).toList();
   }
-
-   static const _delKey = 'deleted_uids';
 
   static Future<void> saveDeletedUids(Set<String> uids) async {
     final prefs = await SharedPreferences.getInstance();
@@ -79,9 +78,34 @@ class StorageService {
       return defaultList;
     }
   }
+  static Future<File> _getMenuFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/menu_tree.json');
+  }
 
+  static Future<void> saveMenuTree(List<MenuNode> nodes) async {
+    try {
+      final file = await _getMenuFile();
+      final jsonStr = jsonEncode(nodes.map((n) => n.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи дерева меню: $e');
+    }
+  }
 
-    static Future<File> _getEmailsFile() async {
+  static Future<List<MenuNode>> loadMenuTree() async {
+    try {
+      final file = await _getMenuFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => MenuNode.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения дерева меню: $e');
+      return [];
+    }
+  }
+
+  static Future<File> _getEmailsFile() async {
     final dir = await getApplicationDocumentsDirectory();
     return File('${dir.path}/emails_cache.json');
   }
@@ -108,3 +132,4 @@ class StorageService {
     }
   }
 }
+
