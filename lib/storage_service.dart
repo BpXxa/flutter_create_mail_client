@@ -46,20 +46,23 @@ class StorageService {
   static Future<List<VirtualFolder>> loadFolders() async {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_fldKey);
+    final defaultUnread = VirtualFolder(id: 'unread', name: 'Непрочитанные', hideFromInbox: false);
+    final defaultFiles = VirtualFolder(
+      id: 'files',
+      name: 'С файлами',
+      hideFromInbox: false,
+      rules: [
+        FilterRule(
+          id: 'default_files_rule',
+          conditions: [RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true')],
+        ),
+      ],
+    );
     final defaultTrash = VirtualFolder(id: 'trash', name: 'Корзина');
     final defaultList = [
       VirtualFolder(id: 'all', name: 'Входящие'),
-      VirtualFolder(
-        id: 'files',
-        name: 'С файлами',
-        hideFromInbox: false,
-        rules: [
-          FilterRule(
-            id: 'default_files_rule',
-            conditions: [RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true')],
-          ),
-        ],
-      ),
+      defaultUnread,
+      defaultFiles,
       defaultTrash,
     ];
 
@@ -68,8 +71,10 @@ class StorageService {
       final parsed = data.map((s) => VirtualFolder.fromJson(jsonDecode(s))).toList();
       final savedTrash = parsed.where((f) => f.id == 'trash').firstOrNull;
       final custom = parsed.where((f) => f.id != 'trash').toList();
+      final hasUnread = custom.any((f) => f.id == 'unread');
       return [
         VirtualFolder(id: 'all', name: 'Входящие'),
+        if (!hasUnread) defaultUnread,
         ...custom,
         savedTrash ?? defaultTrash,
       ];
@@ -78,58 +83,4 @@ class StorageService {
       return defaultList;
     }
   }
-  static Future<File> _getMenuFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/menu_tree.json');
-  }
-
-  static Future<void> saveMenuTree(List<MenuNode> nodes) async {
-    try {
-      final file = await _getMenuFile();
-      final jsonStr = jsonEncode(nodes.map((n) => n.toJson()).toList());
-      await file.writeAsString(jsonStr);
-    } catch (e) {
-      print('Ошибка записи дерева меню: $e');
-    }
-  }
-
-  static Future<List<MenuNode>> loadMenuTree() async {
-    try {
-      final file = await _getMenuFile();
-      if (!await file.exists()) return [];
-      final List<dynamic> list = jsonDecode(await file.readAsString());
-      return list.map((j) => MenuNode.fromJson(j)).toList();
-    } catch (e) {
-      print('Ошибка чтения дерева меню: $e');
-      return [];
-    }
-  }
-
-  static Future<File> _getEmailsFile() async {
-    final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/emails_cache.json');
-  }
-
-  static Future<void> saveEmails(List<CleanEmail> emails) async {
-    try {
-      final file = await _getEmailsFile();
-      final jsonStr = jsonEncode(emails.map((e) => e.toJson()).toList());
-      await file.writeAsString(jsonStr);
-    } catch (e) {
-      print('Ошибка записи кэша писем: $e');
-    }
-  }
-
-  static Future<List<CleanEmail>> loadEmails() async {
-    try {
-      final file = await _getEmailsFile();
-      if (!await file.exists()) return [];
-      final List<dynamic> list = jsonDecode(await file.readAsString());
-      return list.map((j) => CleanEmail.fromJson(j)).toList();
-    } catch (e) {
-      print('Ошибка чтения кэша писем: $e');
-      return [];
-    }
-  }
-}
 
