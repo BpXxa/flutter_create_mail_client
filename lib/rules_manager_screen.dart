@@ -24,8 +24,7 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
     final editableFolders = widget.folders
         .where((f) => f.id != 'all' && (f.id != 'trash' || f.rules.isNotEmpty))
         .toList();
-    final selectableTargets = widget.folders.where((f) => f.id != 'all').toList();
-
+    final selectableTargets = widget.folders.where((f) => f.id != 'all' && (f.id == 'trash' || f.hideFromInbox)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Редактор правил')),
       floatingActionButton: FloatingActionButton.extended(
