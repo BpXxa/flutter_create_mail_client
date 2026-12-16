@@ -83,4 +83,58 @@ class StorageService {
       return defaultList;
     }
   }
+  static Future<File> _getMenuFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/menu_tree.json');
+  }
+
+  static Future<void> saveMenuTree(List<MenuNode> nodes) async {
+    try {
+      final file = await _getMenuFile();
+      final jsonStr = jsonEncode(nodes.map((n) => n.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи дерева меню: $e');
+    }
+  }
+
+  static Future<List<MenuNode>> loadMenuTree() async {
+    try {
+      final file = await _getMenuFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => MenuNode.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения дерева меню: $e');
+      return [];
+    }
+  }
+
+  static Future<File> _getEmailsFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/emails_cache.json');
+  }
+
+  static Future<void> saveEmails(List<CleanEmail> emails) async {
+    try {
+      final file = await _getEmailsFile();
+      final jsonStr = jsonEncode(emails.map((e) => e.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи кэша писем: $e');
+    }
+  }
+
+  static Future<List<CleanEmail>> loadEmails() async {
+    try {
+      final file = await _getEmailsFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => CleanEmail.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения кэша писем: $e');
+      return [];
+    }
+  }
+}
 
