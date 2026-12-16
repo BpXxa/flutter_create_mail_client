@@ -37,8 +37,9 @@ class _SenderHeader {
   final String title;
   final String subtitle;
   final int count;
+  final int unreadCount;
   final bool isExpanded;
-  _SenderHeader(this.key, this.title, this.subtitle, this.count, this.isExpanded);
+  _SenderHeader(this.key, this.title, this.subtitle, this.count, this.unreadCount, this.isExpanded);
 }
 
 class _InboxScreenState extends State<InboxScreen> {
@@ -74,13 +75,15 @@ class _InboxScreenState extends State<InboxScreen> {
       final first = group.first;
       final title = first.senderName.isNotEmpty ? first.senderName : first.senderEmail;
       final subtitle = first.senderName.isNotEmpty && first.senderName != first.senderEmail ? first.senderEmail : '';
+      final unreadCount = group.where((m) => !m.isRead).length;
       final isExpanded = _expandedSenders.contains(key);
 
-      result.add(_SenderHeader(key, title, subtitle, group.length, isExpanded));
+      result.add(_SenderHeader(key, title, subtitle, group.length, unreadCount, isExpanded));
       if (isExpanded) result.addAll(group);
     }
     return result;
   }
+
 
   @override
   void initState() {
@@ -163,6 +166,7 @@ class _InboxScreenState extends State<InboxScreen> {
             m.isRead = flags[m.uid]!;
             changed = true;
           }
+          if (m.isRead) m.sliceTags.remove('unread'); else if (m.folderId != 'trash') m.sliceTags.add('unread');
         }
 
         if (newMails.isNotEmpty) {
@@ -460,7 +464,7 @@ class _InboxScreenState extends State<InboxScreen> {
       if (f.id == 'all' || f.id == 'trash') continue;
       if (f.hideFromInbox) {
         hidingMap[f.id] = i;
-      } else {
+      } else if (f.isEnabled) {
         tagIndices.add(i);
       }
     }
@@ -712,6 +716,8 @@ class _InboxScreenState extends State<InboxScreen> {
       icon = Icons.delete_outline;
     } else if (f.id == 'all') {
       icon = isSelected ? Icons.inbox : Icons.inbox_outlined;
+    } else if (f.id == 'unread') {
+      icon = Icons.mark_email_unread_outlined;
     } else if (!f.hideFromInbox) {
       icon = Icons.label_outline;
     } else {
@@ -735,7 +741,7 @@ class _InboxScreenState extends State<InboxScreen> {
         setState(() => _selectedFolderIdx = index);
         Navigator.pop(context);
       },
-      onLongPress: (f.id == 'all' || f.id == 'trash')
+      onLongPress: (f.id == 'all' || f.id == 'trash' || !f.hideFromInbox)
           ? null
           : () {
               Navigator.pop(context);
@@ -745,6 +751,7 @@ class _InboxScreenState extends State<InboxScreen> {
   }
   Widget _buildGroupHeader(_SenderHeader header) {
     final cs = Theme.of(context).colorScheme;
+    final hasUnread = header.unreadCount > 0;
     return InkWell(
       onLongPress: () {
         final currentFolder = _folders[_selectedFolderIdx];
@@ -764,9 +771,18 @@ class _InboxScreenState extends State<InboxScreen> {
       },
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
-        color: cs.surfaceContainerHighest.withOpacity(0.55),
+        color: hasUnread
+            ? cs.primaryContainer.withOpacity(0.32)
+            : cs.surfaceContainerHighest.withOpacity(0.55),
         child: Row(
           children: [
+            if (hasUnread)
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 6),
+                decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+              ),
             Icon(
               header.isExpanded ? Icons.expand_more : Icons.chevron_right,
               size: 20,
@@ -784,12 +800,16 @@ class _InboxScreenState extends State<InboxScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: cs.primaryContainer,
+                color: hasUnread ? cs.primary : cs.primaryContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                '${header.count}',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onPrimaryContainer),
+                hasUnread ? '${header.unreadCount} / ${header.count}' : '${header.count}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: hasUnread ? cs.onPrimary : cs.onPrimaryContainer,
+                ),
               ),
             ),
           ],
@@ -851,10 +871,14 @@ class _InboxScreenState extends State<InboxScreen> {
       onTap: () {
         if (accCfg == null) return;
         if (isUnread) {
-          setState(() => email.isRead = true);
+          setState(() {
+            email.isRead = true;
+            email.sliceTags.remove('unread');
+          });
           MailService.setFlag(accCfg, email.uid, r'\Seen');
           StorageService.saveEmails(_allEmails);
         }
+
         Navigator.push(context, MaterialPageRoute(builder: (_) => EmailDetailScreen(
           email: email,
           accountConfig: accCfg,
