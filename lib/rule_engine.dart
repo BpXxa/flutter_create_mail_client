@@ -22,9 +22,12 @@ class RuleEngine {
         email.folderId = 'all';
       }
 
-      // 2. Обновляем слот срезов (например, "С файлами") для всех писем не в Корзине
+      // 2. Обновляем слот срезов ("Непрочитанные", "С файлами") для всех писем не в Корзине
       email.sliceTags.clear();
       if (email.folderId != 'trash') {
+        if (!email.isRead) {
+          email.sliceTags.add('unread');
+        }
         for (final slice in sliceFolders) {
           if (_folderScore(email, slice) > 0) {
             email.sliceTags.add(slice.id);
