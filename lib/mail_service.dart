@@ -30,7 +30,6 @@ class MailService {
       await client.login(cfg.email, cfg.password);
       final mailbox = await client.selectInbox();
 
-      FetchImapResult fetchResult;
       if (mailbox.messagesExists == 0) {
         await client.logout();
         return [];
@@ -38,7 +37,6 @@ class MailService {
 
       FetchImapResult fetchResult;
       if (beforeUid != null && beforeUid > 1) {
-        // Узнаём порядковый номер (sequenceId) самого старого скачанного письма по его UID
         final refRes = await client.uidFetchMessages(
           MessageSequence.fromId(beforeUid),
           '(UID)',
@@ -55,11 +53,6 @@ class MailService {
           '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
         );
       } else {
-        fetchResult = await client.fetchRecentMessages(
-          messageCount: limit,
-          criteria: '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
-        );
-      }
         fetchResult = await client.fetchRecentMessages(
           messageCount: limit,
           criteria: '(UID FLAGS ENVELOPE BODYSTRUCTURE)',
@@ -90,6 +83,7 @@ class MailService {
     }
     return result;
   }
+
   // Дельта-синхронизация: качаем только новые UID и обновляем статусы прочтения
   static Future<Map<String, dynamic>> syncDelta(MailAccountConfig cfg, Set<String> knownUids) async {
     final client = ImapClient(isLogEnabled: false);
