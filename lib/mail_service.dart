@@ -176,7 +176,6 @@ class MailService {
       final msg = res.messages.first;
 
       var html = msg.decodeTextHtmlPart() ?? '';
-      // Подставляем вшитые в письмо картинки (cid:...) в виде Base64, чтобы WebView их показал
       if (html.contains('cid:')) {
         for (final info in msg.findContentInfo()) {
           final cid = info.cid?.replaceAll('<', '').replaceAll('>', '');
@@ -211,11 +210,11 @@ class MailService {
           .replaceAll(RegExp(r'\n\s*\n+'), '\n\n')
           .trim();
       return {'text': rawText, 'html': html};
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      return {'text': 'Ошибка загрузки текста: $e', 'html': ''};
     }
   }
-
-
-
 
     static Future<void> setFlag(MailAccountConfig cfg, String uid, String flag, {bool delete = false}) async {
     final client = ImapClient(isLogEnabled: false);
