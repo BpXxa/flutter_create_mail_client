@@ -71,7 +71,6 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                                 isScrollControlled: true,
                                 builder: (_) => RuleBuilderSheet(
                                   editFolder: folder,
-                                  existingFolders: selectableTargets,
                                   onSave: (f, isUpd) {
                                     widget.onSaveFolder(f, isUpd);
                                     setState(() {});
