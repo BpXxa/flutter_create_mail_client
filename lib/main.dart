@@ -583,8 +583,69 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
-  void _showEmailActions(CleanEmail email) {
+  void _showMoveToFolderSheet(List<CleanEmail> emailsToMove) {
+    if (emailsToMove.isEmpty) return;
     final targetFolders = _folders.where((f) => f.id == 'all' || f.id == 'trash' || f.hideFromInbox).toList();
+    final currentSingleId = emailsToMove.length == 1 ? emailsToMove.first.folderId : null;
+
+    showModalBottomSheet(
+      context: context,
+      builder: (listCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                emailsToMove.length == 1
+                    ? 'Переместить в папку'
+                    : 'Переместить писем (${emailsToMove.length}) в папку',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: targetFolders.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final f = targetFolders[i];
+                  final icon = f.id == 'trash'
+                      ? Icons.delete_outline
+                      : (f.id == 'all' ? Icons.inbox_outlined : Icons.folder_outlined);
+                  return ListTile(
+                    leading: Icon(icon),
+                    title: Text(f.name),
+                    trailing: currentSingleId == f.id ? const Icon(Icons.check) : null,
+                    onTap: () {
+                      Navigator.pop(listCtx);
+                      if (f.id == 'trash') {
+                        for (final mail in emailsToMove) {
+                          _moveToTrash(mail);
+                        }
+                      } else {
+                        setState(() {
+                          for (final mail in emailsToMove) {
+                            mail.folderId = f.id;
+                            _deletedUids.remove('${mail.account}_${mail.uid}');
+                          }
+                        });
+                        StorageService.saveDeletedUids(_deletedUids);
+                        StorageService.saveEmails(_allEmails);
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEmailActions(CleanEmail email) {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -613,52 +674,7 @@ class _InboxScreenState extends State<InboxScreen> {
               title: const Text('Поместить письмо в папку'),
               onTap: () {
                 Navigator.pop(ctx);
-                showModalBottomSheet(
-                  context: context,
-                  builder: (listCtx) => SafeArea(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('Переместить в папку', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                        ),
-                        const Divider(height: 1),
-                        Flexible(
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: targetFolders.length,
-                            separatorBuilder: (_, __) => const Divider(height: 1),
-                            itemBuilder: (_, i) {
-                              final f = targetFolders[i];
-                              final icon = f.id == 'trash'
-                                  ? Icons.delete_outline
-                                  : (f.id == 'all' ? Icons.inbox_outlined : Icons.folder_outlined);
-                              return ListTile(
-                                leading: Icon(icon),
-                                title: Text(f.name),
-                                trailing: email.folderId == f.id ? const Icon(Icons.check) : null,
-                                onTap: () {
-                                  Navigator.pop(listCtx);
-                                  if (f.id == 'trash') {
-                                    _moveToTrash(email);
-                                  } else {
-                                    setState(() {
-                                      email.folderId = f.id;
-                                      _deletedUids.remove('${email.account}_${email.uid}');
-                                    });
-                                    StorageService.saveDeletedUids(_deletedUids);
-                                    StorageService.saveEmails(_allEmails);
-                                  }
-                                },
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
+                _showMoveToFolderSheet([email]);
               },
             ),
           ],
@@ -666,7 +682,6 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
   }
-
 
   String _formatShortDate(DateTime dt) {
     final local = dt.toLocal();
@@ -727,6 +742,13 @@ class _InboxScreenState extends State<InboxScreen> {
   Widget _buildGroupHeader(_SenderHeader header) {
     final cs = Theme.of(context).colorScheme;
     return InkWell(
+      onLongPress: () {
+        final currentFolder = _folders[_selectedFolderIdx];
+        final groupMails = RuleEngine.filterEmails(_allEmails, currentFolder)
+            .where((m) => m.senderEmail.trim().toLowerCase() == header.key)
+            .toList();
+        _showMoveToFolderSheet(groupMails);
+      },
       onTap: () {
         setState(() {
           if (header.isExpanded) {
