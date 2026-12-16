@@ -114,10 +114,18 @@ class VirtualFolder {
   final bool hideFromInbox;
   final List<FilterRule> rules;
 
+class VirtualFolder {
+  final String id;
+  final String name;
+  final bool hideFromInbox;
+  final bool isEnabled;
+  final List<FilterRule> rules;
+
   VirtualFolder({
     required this.id,
     required this.name,
     this.hideFromInbox = true,
+    this.isEnabled = true,
     this.rules = const [],
   });
 
@@ -125,6 +133,7 @@ class VirtualFolder {
         'id': id,
         'name': name,
         'hide': hideFromInbox,
+        'enabled': isEnabled,
         'rules': rules.map((r) => r.toJson()).toList(),
       };
 
@@ -132,6 +141,7 @@ class VirtualFolder {
         id: j['id'],
         name: j['name'],
         hideFromInbox: j['hide'] ?? true,
+        isEnabled: j['enabled'] ?? true,
         rules: (j['rules'] as List).map((r) => FilterRule.fromJson(r)).toList(),
       );
 }
