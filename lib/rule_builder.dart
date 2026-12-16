@@ -233,7 +233,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl, bordered: true),
+            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl),
             _buildConditionRow(checked: _useSubject, onChanged: (v) => setState(() => _useSubject = v ?? false), label: 'Тема письма', controller: _subjectCtrl),
             _buildConditionRow(checked: _useAccount, onChanged: (v) => setState(() => _useAccount = v ?? false), label: 'Мой ящик', controller: _accountCtrl),
             _buildConditionRow(checked: _useAttachments, onChanged: (v) => setState(() => _useAttachments = v ?? false), label: 'Есть вложения'),
