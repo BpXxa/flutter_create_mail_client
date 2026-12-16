@@ -56,6 +56,21 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     final wrappedHtml = '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body>$html</body></html>';
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.disabled)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (NavigationRequest request) {
+            final url = request.url;
+            if (url == 'about:blank' || url.startsWith('data:')) {
+              return NavigationDecision.navigate;
+            }
+            final uri = Uri.tryParse(url);
+            if (uri != null) {
+              launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+            return NavigationDecision.prevent;
+          },
+        ),
+      )
       ..loadHtmlString(wrappedHtml);
   }
 
