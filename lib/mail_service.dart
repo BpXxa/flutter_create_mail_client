@@ -194,20 +194,23 @@ class MailService {
       if (rawText == null || rawText.trim().isEmpty) {
         rawText = html
             .replaceAll(RegExp(r'<(style|script)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+            .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '')
             .replaceAll(RegExp(r'<(br|p|div|tr|li)[^>]*>', caseSensitive: false), '\n')
-            .replaceAll(RegExp(r'<[^>]*>'), ' ')
-            .replaceAll(RegExp(r'(&nbsp;|&#160;|&#8202;|&#8203;)'), ' ')
-            .replaceAll('&quot;', '"')
-            .replaceAll('&amp;', '&')
-            .replaceAll('&laquo;', '«')
-            .replaceAll('&raquo;', '»')
-            .replaceAll(RegExp(r'[ \t]+'), ' ')
-            .replaceAll(RegExp(r'\n\s*\n+'), '\n\n');
+            .replaceAll(RegExp(r'<[^>]*>'), ' ');
       }
-      return {'text': rawText.trim(), 'html': html};
-    } catch (e) {
-      try { await client.logout(); } catch (_) {}
-      return {'text': 'Ошибка загрузки текста: $e', 'html': ''};
+      rawText = rawText
+          .replaceAll(RegExp(r'(&nbsp;|&#160;|&ensp;|&emsp;|&thinsp;|&#8201;|&#8202;)'), ' ')
+          .replaceAll(RegExp(r'(&zwnj;|&zwj;|&shy;|&#8203;|&#8204;|&#8205;|&#847;|&#65279;|[\u200B-\u200D\uFEFF\u034F])'), '')
+          .replaceAll('&quot;', '"')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&laquo;', '«')
+          .replaceAll('&raquo;', '»')
+          .replaceAll(RegExp(r'[ \t]+'), ' ')
+          .replaceAll(RegExp(r'\n\s*\n+'), '\n\n')
+          .trim();
+      return {'text': rawText, 'html': html};
     }
   }
 
