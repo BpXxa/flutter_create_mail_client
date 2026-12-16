@@ -328,8 +328,19 @@ class _InboxScreenState extends State<InboxScreen> {
       if (isUpdate) {
         final idx = _folders.indexWhere((f) => f.id == folder.id);
         if (idx != -1) _folders[idx] = folder;
+        if (!folder.hideFromInbox) {
+          _menuTree.removeWhere((n) => n.folderId == folder.id);
+          for (final n in _menuTree) {
+            n.childIds.remove(folder.id);
+          }
+        } else if (!_menuTree.any((n) => n.folderId == folder.id || n.childIds.contains(folder.id))) {
+          _menuTree.add(MenuNode(folderId: folder.id));
+        }
       } else {
         _folders.insert(_folders.length - 1, folder);
+        if (folder.hideFromInbox) {
+          _menuTree.add(MenuNode(folderId: folder.id));
+        }
       }
       RuleEngine.applyRulesToEmails(_allEmails, _folders, recheckFolderId: isUpdate ? folder.id : null);
       for (final m in _allEmails) {
@@ -338,8 +349,10 @@ class _InboxScreenState extends State<InboxScreen> {
     });
     StorageService.saveDeletedUids(_deletedUids);
     StorageService.saveFolders(_folders);
+    StorageService.saveMenuTree(_menuTree);
     StorageService.saveEmails(_allEmails);
   }
+
 
   void _openRulesEditor() {
     Navigator.push(
@@ -505,16 +518,10 @@ class _InboxScreenState extends State<InboxScreen> {
               title: const Text('Новая папка'),
               onTap: () {
                 Navigator.pop(context);
-                showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => RuleBuilderSheet(
-                    existingFolders: _folders.where((f) => f.id != 'all' && f.id != 'trash').toList(),
-                    onSave: _saveOrUpdateFolder,
-                  ),
-                );
+                _showNewFolderDialog();
               },
             ),
+
             ListTile(
               leading: const Icon(Icons.account_tree_outlined),
               title: const Text('Дерево папок'),
@@ -544,60 +551,122 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
   }
+    void _showNewFolderDialog() {
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Новая папка'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Введите название папки', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () {
+              final name = ctrl.text.trim();
+              Navigator.pop(ctx);
+              if (name.isEmpty) return;
+              final exists = _folders.any((f) => f.name.trim().toLowerCase() == name.toLowerCase());
+              if (exists) return;
+              _saveOrUpdateFolder(
+                VirtualFolder(id: DateTime.now().millisecondsSinceEpoch.toString(), name: name),
+                false,
+              );
+            },
+            child: const Text('ОК'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showEmailActions(CleanEmail email) {
-    final customFolders = _folders.where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox).toList();
+    final targetFolders = _folders.where((f) => f.id == 'all' || f.id == 'trash' || f.hideFromInbox).toList();
     showModalBottomSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.auto_fix_high),
-                title: const Text('Создать правило по этому письму'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    builder: (_) => RuleBuilderSheet(
-                      sourceEmail: email,
-                      existingFolders: _folders.where((f) => f.id != 'all').toList(),
-                      onSave: _saveOrUpdateFolder,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.auto_fix_high),
+              title: const Text('Создать правило по этому письму'),
+              onTap: () {
+                Navigator.pop(ctx);
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => RuleBuilderSheet(
+                    sourceEmail: email,
+                    existingFolders: _folders.where((f) => f.id != 'all' && (f.id == 'trash' || f.hideFromInbox)).toList(),
+                    onSave: _saveOrUpdateFolder,
+                  ),
+                );
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('Поместить письмо в папку'),
+              onTap: () {
+                Navigator.pop(ctx);
+                showModalBottomSheet(
+                  context: context,
+                  builder: (listCtx) => SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text('Переместить в папку', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        ),
+                        const Divider(height: 1),
+                        Flexible(
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: targetFolders.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final f = targetFolders[i];
+                              final icon = f.id == 'trash'
+                                  ? Icons.delete_outline
+                                  : (f.id == 'all' ? Icons.inbox_outlined : Icons.folder_outlined);
+                              return ListTile(
+                                leading: Icon(icon),
+                                title: Text(f.name),
+                                trailing: email.folderId == f.id ? const Icon(Icons.check) : null,
+                                onTap: () {
+                                  Navigator.pop(listCtx);
+                                  if (f.id == 'trash') {
+                                    _moveToTrash(email);
+                                  } else {
+                                    setState(() {
+                                      email.folderId = f.id;
+                                      _deletedUids.remove('${email.account}_${email.uid}');
+                                    });
+                                    StorageService.saveDeletedUids(_deletedUids);
+                                    StorageService.saveEmails(_allEmails);
+                                  }
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  );
-                },
-              ),
-              if (customFolders.isNotEmpty) ...[
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.inbox_outlined),
-                  title: const Text('Входящие'),
-                  trailing: email.folderId == 'all' ? const Icon(Icons.check) : null,
-                  onTap: () {
-                    setModalState(() => email.folderId = 'all');
-                    setState(() {});
-                    StorageService.saveEmails(_allEmails);
-                  },
-                ),
-                ...customFolders.map((f) => ListTile(
-                      leading: const Icon(Icons.folder_outlined),
-                      title: Text(f.name),
-                      trailing: email.folderId == f.id ? const Icon(Icons.check) : null,
-                      onTap: () {
-                        setModalState(() => email.folderId = f.id);
-                        setState(() {});
-                        StorageService.saveEmails(_allEmails);
-                      },
-                    )),
-              ],
-            ],
-          ),
+                  ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
   }
+
 
   String _formatShortDate(DateTime dt) {
     final local = dt.toLocal();
