@@ -1,71 +1,98 @@
 import 'models.dart';
 
 class RuleEngine {
-  static bool applyRulesToEmails(
+  static void applyRulesToEmails(
     List<CleanEmail> emails,
     List<VirtualFolder> folders, {
-    bool clearExisting = false,
-    Set<String>? deletedUids,
+    String? recheckFolderId,
   }) {
-    final customFolders = folders.where((f) => f.id != 'all' && f.id != 'trash' && f.rules.isNotEmpty).toList();
+    final validFolderIds = folders.map((f) => f.id).toSet();
     final trashFolder = folders.where((f) => f.id == 'trash' && f.rules.isNotEmpty).firstOrNull;
-    bool deletedChanged = false;
+    final sortingFolders = folders
+        .where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox && f.rules.isNotEmpty)
+        .toList();
+    final sliceFolders = folders
+        .where((f) => f.id != 'all' && f.id != 'trash' && !f.hideFromInbox && f.rules.isNotEmpty)
+        .toList();
 
     for (final email in emails) {
-      if (clearExisting) email.tags.clear();
-      for (final folder in customFolders) {
-        if (_matchesFolder(email, folder)) {
-          email.tags.add(folder.id);
+      // 1. Если папка письма удалена или её фильтр отредактирован — возвращаем во Входящие ('all') для перепроверки
+      if (!validFolderIds.contains(email.folderId) ||
+          (recheckFolderId != null && email.folderId == recheckFolderId)) {
+        email.folderId = 'all';
+      }
+
+      // 2. Обновляем слот срезов (например, "С файлами") для всех писем не в Корзине
+      email.sliceTags.clear();
+      if (email.folderId != 'trash') {
+        for (final slice in sliceFolders) {
+          if (_folderScore(email, slice) > 0) {
+            email.sliceTags.add(slice.id);
+          }
         }
       }
-      if (trashFolder != null && !email.isDeleted && _matchesFolder(email, trashFolder)) {
-        email.isDeleted = true;
-        if (deletedUids != null && deletedUids.add('${email.account}_${email.uid}')) {
-          deletedChanged = true;
+
+      // 3. Неприкосновенность назначенной папки: если письмо уже не во 'all' — не трогаем
+      if (email.folderId != 'all') continue;
+
+      // 4. Высший приоритет у Корзины
+      if (trashFolder != null && _folderScore(email, trashFolder) > 0) {
+        email.folderId = 'trash';
+        email.sliceTags.clear();
+        continue;
+      }
+
+      // 5. Разрешение конфликтов: побеждает фильтр с наибольшим весом точности (при равенстве — более свежий)
+      String? bestFolderId;
+      int bestScore = 0;
+      for (final folder in sortingFolders) {
+        final score = _folderScore(email, folder);
+        if (score > 0 && score >= bestScore) {
+          bestScore = score;
+          bestFolderId = folder.id;
         }
+      }
+      if (bestFolderId != null) {
+        email.folderId = bestFolderId;
       }
     }
-    return deletedChanged;
   }
 
-
-  static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder, List<VirtualFolder> allFolders) {
+  static List<CleanEmail> filterEmails(List<CleanEmail> all, VirtualFolder targetFolder) {
     if (targetFolder.id == 'trash') {
-      return all.where((e) => e.isDeleted).toList();
+      return all.where((e) => e.folderId == 'trash').toList();
     }
-
-    final active = all.where((e) => !e.isDeleted).toList();
-
-    if (targetFolder.id == 'all') {
-      final hidingIds = allFolders
-          .where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox)
-          .map((f) => f.id)
-          .toSet();
-      return active.where((e) => !e.tags.any((t) => hidingIds.contains(t))).toList();
+    if (!targetFolder.hideFromInbox) {
+      return all.where((e) => e.folderId != 'trash' && e.sliceTags.contains(targetFolder.id)).toList();
     }
-
-    return active.where((e) => e.tags.contains(targetFolder.id)).toList();
+    return all.where((e) => e.folderId == targetFolder.id).toList();
   }
 
-  static bool _matchesFolder(CleanEmail email, VirtualFolder folder) {
-    return folder.rules.any((rule) => _matchesRule(email, rule));
-  }
-
-  static bool _matchesRule(CleanEmail email, FilterRule rule) {
-    if (rule.conditions.isEmpty) return false;
-    if (rule.matchAll) {
-      return rule.conditions.every((c) => _checkCondition(email, c));
-    } else {
-      return rule.conditions.any((c) => _checkCondition(email, c));
+  static int _folderScore(CleanEmail email, VirtualFolder folder) {
+    int maxScore = 0;
+    for (final rule in folder.rules) {
+      final s = _ruleScore(email, rule);
+      if (s > maxScore) maxScore = s;
     }
+    return maxScore;
   }
 
-  static bool _checkCondition(CleanEmail email, RuleCondition cond) {
+  static int _ruleScore(CleanEmail email, FilterRule rule) {
+    if (rule.conditions.isEmpty) return 0;
+    int total = 0;
+    for (final c in rule.conditions) {
+      final s = _conditionScore(email, c);
+      if (s == 0 && rule.matchAll) return 0;
+      if (s > 0) total += s;
+    }
+    return total;
+  }
+
+  static int _conditionScore(CleanEmail email, RuleCondition cond) {
     if (cond.field == FilterField.hasAttachments) {
       final wantFiles = cond.value.toLowerCase() == 'true';
-      return email.attachments.isNotEmpty == wantFiles;
+      return email.attachments.isNotEmpty == wantFiles ? 2 : 0;
     }
-
     final target = switch (cond.field) {
       FilterField.account => email.account,
       FilterField.senderEmail => email.senderEmail,
@@ -73,24 +100,23 @@ class RuleEngine {
       FilterField.subject => email.subject,
       _ => '',
     };
-
-    final tLow = target.toLowerCase();
-    final vLow = cond.value.toLowerCase();
-
     if (cond.operator == FilterOperator.regex) {
       final pattern = cond.value.startsWith('*') ? '.${cond.value}' : cond.value;
       try {
-        return RegExp(pattern, caseSensitive: false).hasMatch(target);
+        if (!RegExp(pattern, caseSensitive: false).hasMatch(target)) return 0;
+        final hasWildcard = cond.value.contains('*') || cond.value.contains('.*');
+        return (hasWildcard ? 5 : 10) + cond.value.replaceAll('*', '').length;
       } catch (_) {
-        return false;
+        return 0;
       }
     }
-
+    final tLow = target.toLowerCase();
+    final vLow = cond.value.toLowerCase();
     return switch (cond.operator) {
-      FilterOperator.contains => tLow.contains(vLow),
-      FilterOperator.notContains => !tLow.contains(vLow),
-      FilterOperator.equals => tLow == vLow,
-      _ => false,
+      FilterOperator.equals => tLow == vLow ? 10 + vLow.length : 0,
+      FilterOperator.contains => tLow.contains(vLow) ? 3 + vLow.length : 0,
+      FilterOperator.notContains => !tLow.contains(vLow) ? 2 : 0,
+      _ => 0,
     };
   }
 }
