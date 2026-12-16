@@ -544,3 +544,241 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     );
   }
+  void _showEmailActions(CleanEmail email) {
+    final customFolders = _folders.where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox).toList();
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.auto_fix_high),
+                title: const Text('Создать правило по этому письму'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => RuleBuilderSheet(
+                      sourceEmail: email,
+                      existingFolders: _folders.where((f) => f.id != 'all').toList(),
+                      onSave: _saveOrUpdateFolder,
+                    ),
+                  );
+                },
+              ),
+              if (customFolders.isNotEmpty) ...[
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.inbox_outlined),
+                  title: const Text('Входящие'),
+                  trailing: email.folderId == 'all' ? const Icon(Icons.check) : null,
+                  onTap: () {
+                    setModalState(() => email.folderId = 'all');
+                    setState(() {});
+                    StorageService.saveEmails(_allEmails);
+                  },
+                ),
+                ...customFolders.map((f) => ListTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: Text(f.name),
+                      trailing: email.folderId == f.id ? const Icon(Icons.check) : null,
+                      onTap: () {
+                        setModalState(() => email.folderId = f.id);
+                        setState(() {});
+                        StorageService.saveEmails(_allEmails);
+                      },
+                    )),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatShortDate(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    if (local.year == now.year && local.month == now.month && local.day == now.day) {
+      return '${two(local.hour)}:${two(local.minute)}';
+    }
+    if (local.year == now.year) {
+      return '${two(local.day)}.${two(local.month)}';
+    }
+    return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
+  }
+
+  Widget _buildDrawerFolderTile(int index, {int level = 0}) {
+    final f = _folders[index];
+    final count = RuleEngine.filterEmails(_allEmails, f).length;
+    final isSelected = index == _selectedFolderIdx;
+    final cs = Theme.of(context).colorScheme;
+    final isChild = level > 0;
+
+    final IconData icon;
+    if (f.id == 'trash') {
+      icon = Icons.delete_outline;
+    } else if (f.id == 'all') {
+      icon = isSelected ? Icons.inbox : Icons.inbox_outlined;
+    } else if (!f.hideFromInbox) {
+      icon = Icons.label_outline;
+    } else {
+      icon = isSelected ? Icons.folder : Icons.folder_outlined;
+    }
+
+    return ListTile(
+      dense: isChild,
+      contentPadding: EdgeInsets.only(left: 16.0 + level * 20.0, right: 16),
+      selected: isSelected,
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isChild) Text('└─ ', style: TextStyle(color: cs.outline, fontWeight: FontWeight.bold)),
+          Icon(icon, size: isChild ? 20 : 24),
+        ],
+      ),
+      title: Text(f.name, style: TextStyle(fontWeight: f.id == 'all' || isSelected ? FontWeight.bold : FontWeight.normal)),
+      trailing: Text('$count'),
+      onTap: () {
+        setState(() => _selectedFolderIdx = index);
+        Navigator.pop(context);
+      },
+      onLongPress: (f.id == 'all' || f.id == 'trash')
+          ? null
+          : () {
+              Navigator.pop(context);
+              _confirmDeleteFolder(index);
+            },
+    );
+  }
+  Widget _buildGroupHeader(_SenderHeader header) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: () {
+        setState(() {
+          if (header.isExpanded) {
+            _expandedSenders.remove(header.key);
+          } else {
+            _expandedSenders.add(header.key);
+          }
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+        color: cs.surfaceContainerHighest.withOpacity(0.55),
+        child: Row(
+          children: [
+            Icon(
+              header.isExpanded ? Icons.expand_more : Icons.chevron_right,
+              size: 20,
+              color: cs.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                header.subtitle.isEmpty ? header.title : '${header.title} (${header.subtitle})',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: cs.primary),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${header.count}',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cs.onPrimaryContainer),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmailTile(CleanEmail email, bool isTrash) {
+    final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
+    final cs = Theme.of(context).colorScheme;
+    final isUnread = !email.isRead;
+
+    final tile = ListTile(
+      tileColor: isUnread ? cs.primaryContainer.withOpacity(0.18) : null,
+      title: Row(
+        children: [
+          if (isUnread)
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
+            ),
+          Expanded(
+            child: Text(
+              email.senderName,
+              style: TextStyle(fontWeight: isUnread ? FontWeight.bold : FontWeight.normal),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (email.attachments.isNotEmpty)
+            const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
+          Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          const SizedBox(width: 6),
+          Text(
+            _formatShortDate(email.date),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
+              color: isUnread ? cs.primary : null,
+            ),
+          ),
+        ],
+      ),
+      subtitle: Text(
+        email.subject,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: isUnread ? FontWeight.w600 : FontWeight.normal,
+          color: isUnread ? cs.onSurface : cs.onSurfaceVariant,
+        ),
+      ),
+      trailing: isTrash
+          ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
+          : null,
+      onLongPress: isTrash ? null : () => _showEmailActions(email),
+      onTap: () {
+        if (accCfg == null) return;
+        if (isUnread) {
+          setState(() => email.isRead = true);
+          MailService.setFlag(accCfg, email.uid, r'\Seen');
+          StorageService.saveEmails(_allEmails);
+        }
+        Navigator.push(context, MaterialPageRoute(builder: (_) => EmailDetailScreen(
+          email: email,
+          accountConfig: accCfg,
+          onDelete: () => _moveToTrash(email),
+        ))).then((_) => StorageService.saveEmails(_allEmails));
+      },
+    );
+
+    if (isTrash) return tile;
+
+    return Dismissible(
+      key: Key('${email.account}_${email.uid}'),
+      direction: DismissDirection.endToStart,
+      background: Container(color: Colors.orange, alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 20), child: const Icon(Icons.delete_outline, color: Colors.white)),
+      onDismissed: (_) {
+        _moveToTrash(email);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Перемещено в Корзину'), duration: Duration(seconds: 2)));
+      },
+      child: tile,
+    );
+  }
+}
