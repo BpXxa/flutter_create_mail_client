@@ -585,7 +585,11 @@ class _InboxScreenState extends State<InboxScreen> {
 
   void _showMoveToFolderSheet(List<CleanEmail> emailsToMove) {
     if (emailsToMove.isEmpty) return;
-    final targetFolders = _folders.where((f) => f.id == 'all' || f.id == 'trash' || f.hideFromInbox).toList();
+    final targetFolders = [
+      ..._folders.where((f) => f.id == 'all'),
+      ..._folders.where((f) => f.id == 'trash'),
+      ..._folders.where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox),
+    ];
     final currentSingleId = emailsToMove.length == 1 ? emailsToMove.first.folderId : null;
 
     showModalBottomSheet(
