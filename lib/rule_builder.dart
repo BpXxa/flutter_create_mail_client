@@ -21,7 +21,6 @@ class RuleBuilderSheet extends StatefulWidget {
 
 class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
   late final TextEditingController _nameCtrl;
-  bool _isCreatingNew = true;
   VirtualFolder? _selectedExisting;
   bool _hideFromInbox = true;
   final List<FilterRule> _folderRules = [];
@@ -52,37 +51,13 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     final ef = widget.editFolder;
     if (ef != null) {
       _selectedExisting = ef;
-      _isCreatingNew = false;
       _nameCtrl = TextEditingController(text: ef.name);
       _hideFromInbox = ef.hideFromInbox;
       _folderRules.addAll(ef.rules);
     } else {
       final initialName = mail != null ? _shortenFolderName(mail.senderName) : '';
-      final match = widget.existingFolders
-          .where((f) => f.id != 'trash' && f.name.toLowerCase() == initialName.toLowerCase())
-          .firstOrNull;
-      if (match != null) {
-        _selectedExisting = match;
-        _isCreatingNew = false;
-        _nameCtrl = TextEditingController(text: match.name);
-        _hideFromInbox = match.hideFromInbox;
-        _folderRules.addAll(match.rules);
-      } else {
-        _isCreatingNew = true;
-        _nameCtrl = TextEditingController(text: initialName);
-      }
+      _nameCtrl = TextEditingController(text: initialName);
     }
-  }
-  void _selectExistingFolder(VirtualFolder folder) {
-    setState(() {
-      _selectedExisting = folder;
-      _isCreatingNew = false;
-      _nameCtrl.text = folder.name;
-      _hideFromInbox = folder.hideFromInbox;
-      _folderRules
-        ..clear()
-        ..addAll(folder.rules);
-    });
   }
 
   Future<void> _pickExistingFolder() async {
@@ -95,7 +70,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('Выберите папку назначения', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              child: Text('Выберите папку', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
             const Divider(height: 1),
             Flexible(
@@ -107,7 +82,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                   final f = widget.existingFolders[i];
                   final isTrash = f.id == 'trash';
                   return ListTile(
-                    leading: Icon(isTrash ? Icons.delete_outline : (f.hideFromInbox ? Icons.folder_outlined : Icons.label_outline)),
+                    leading: Icon(isTrash ? Icons.delete_outline : Icons.folder_outlined),
                     title: Text(f.name),
                     trailing: _selectedExisting?.id == f.id ? const Icon(Icons.check) : null,
                     onTap: () => Navigator.pop(ctx, f),
@@ -119,11 +94,65 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
         ),
       ),
     );
-    if (picked != null) _selectExistingFolder(picked);
+    if (picked != null) {
+      setState(() {
+        _selectedExisting = picked;
+        _nameCtrl.text = picked.name;
+        _hideFromInbox = picked.hideFromInbox;
+        _folderRules
+          ..clear()
+          ..addAll(picked.rules);
+      });
+    }
+  }
+
+  Future<void> _pickExistingFolder() async {
+    if (widget.existingFolders.isEmpty) return;
+    final picked = await showModalBottomSheet<VirtualFolder>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Выберите папку', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: widget.existingFolders.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final f = widget.existingFolders[i];
+                  return ListTile(
+                    leading: Icon(f.id == 'trash' ? Icons.delete_outline : Icons.folder_outlined),
+                    title: Text(f.name),
+                    trailing: _selectedExisting?.id == f.id ? const Icon(Icons.check) : null,
+                    onTap: () => Navigator.pop(ctx, f),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedExisting = picked;
+        _nameCtrl.text = picked.name;
+        _hideFromInbox = picked.hideFromInbox;
+        _folderRules
+          ..clear()
+          ..addAll(picked.rules);
+      });
+    }
   }
 
   void _save() {
-    final isTrash = !_isCreatingNew && _selectedExisting?.id == 'trash';
+    final isTrash = _selectedExisting?.id == 'trash';
     final name = isTrash ? 'Корзина' : _nameCtrl.text.trim();
     if (name.isEmpty) return;
 
@@ -148,13 +177,10 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
         conditions: conditions,
       ));
     }
+    if (_folderRules.isEmpty) return;
 
-    final allowEmptyRules = widget.sourceEmail == null && widget.editFolder == null && _isCreatingNew;
-    if (_folderRules.isEmpty && !allowEmptyRules) return;
-
-    final target = !_isCreatingNew
-        ? _selectedExisting
-        : widget.existingFolders.where((f) => f.id != 'trash' && f.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+    final target = _selectedExisting ??
+        widget.existingFolders.where((f) => f.id != 'trash' && f.name.toLowerCase() == name.toLowerCase()).firstOrNull;
 
     widget.onSave(
       VirtualFolder(
@@ -172,15 +198,18 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
     required ValueChanged<bool?> onChanged,
     required String label,
     TextEditingController? controller,
+    bool bordered = false,
   }) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: checked ? cs.primaryContainer.withOpacity(0.28) : cs.surfaceContainerHighest.withOpacity(0.3),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: checked ? cs.primary : cs.outlineVariant),
-      ),
+      margin: const EdgeInsets.only(bottom: 4),
+      decoration: bordered
+          ? BoxDecoration(
+              color: checked ? cs.primaryContainer.withOpacity(0.28) : cs.surfaceContainerHighest.withOpacity(0.3),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: checked ? cs.primary : cs.outlineVariant),
+            )
+          : null,
       child: Row(
         children: [
           Checkbox(value: checked, onChanged: onChanged),
@@ -195,13 +224,13 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                       labelText: label,
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                     ),
                   )
                 : InkWell(
                     onTap: () => onChanged(!checked),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
                       child: Text(label),
                     ),
                   ),
@@ -214,7 +243,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isTrash = !_isCreatingNew && _selectedExisting?.id == 'trash';
+    final isTrash = _selectedExisting?.id == 'trash';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
@@ -224,56 +253,33 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.editFolder != null ? 'Редактирование папки' : 'Фильтр для писем', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (widget.editFolder == null && widget.existingFolders.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('Новая папка')),
-                      selected: _isCreatingNew,
-                      onSelected: (_) => setState(() {
-                        _isCreatingNew = true;
-                        _selectedExisting = null;
-                        _folderRules.clear();
-                      }),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('В существующую')),
-                      selected: !_isCreatingNew,
-                      onSelected: (_) {
-                        final target = _selectedExisting ?? widget.existingFolders.first;
-                        _selectExistingFolder(target);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
             const SizedBox(height: 10),
-            if (_isCreatingNew || (widget.editFolder != null && !isTrash))
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Название папки', border: OutlineInputBorder(), isDense: true),
-              )
-            else
-              InkWell(
-                onTap: widget.editFolder != null ? null : _pickExistingFolder,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'Папка назначения',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    suffixIcon: Icon(Icons.arrow_drop_down),
-                  ),
-                  child: Text(_selectedExisting?.name ?? 'Выберите папку'),
-                ),
+            TextField(
+              controller: _nameCtrl,
+              readOnly: isTrash,
+              onChanged: (_) {
+                if (_selectedExisting != null) {
+                  setState(() {
+                    _selectedExisting = null;
+                    _folderRules.clear();
+                  });
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Папка (введите новую или выберите)',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: (widget.editFolder == null && widget.existingFolders.isNotEmpty)
+                    ? IconButton(
+                        icon: const Icon(Icons.arrow_drop_down_circle_outlined),
+                        tooltip: 'Выбрать существующую папку',
+                        onPressed: _pickExistingFolder,
+                      )
+                    : null,
               ),
-            const SizedBox(height: 12),
-            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl),
+            ),
+            const SizedBox(height: 10),
+            _buildConditionRow(checked: _useSender, onChanged: (v) => setState(() => _useSender = v ?? false), label: 'Отправитель (можно *домен.ru)', controller: _senderCtrl, bordered: true),
             _buildConditionRow(checked: _useSubject, onChanged: (v) => setState(() => _useSubject = v ?? false), label: 'Тема письма', controller: _subjectCtrl),
             _buildConditionRow(checked: _useAccount, onChanged: (v) => setState(() => _useAccount = v ?? false), label: 'Мой ящик', controller: _accountCtrl),
             _buildConditionRow(checked: _useAttachments, onChanged: (v) => setState(() => _useAttachments = v ?? false), label: 'Есть вложения'),
