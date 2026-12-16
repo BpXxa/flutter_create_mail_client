@@ -80,52 +80,6 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (_, i) {
                   final f = widget.existingFolders[i];
-                  final isTrash = f.id == 'trash';
-                  return ListTile(
-                    leading: Icon(isTrash ? Icons.delete_outline : Icons.folder_outlined),
-                    title: Text(f.name),
-                    trailing: _selectedExisting?.id == f.id ? const Icon(Icons.check) : null,
-                    onTap: () => Navigator.pop(ctx, f),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedExisting = picked;
-        _nameCtrl.text = picked.name;
-        _hideFromInbox = picked.hideFromInbox;
-        _folderRules
-          ..clear()
-          ..addAll(picked.rules);
-      });
-    }
-  }
-
-  Future<void> _pickExistingFolder() async {
-    if (widget.existingFolders.isEmpty) return;
-    final picked = await showModalBottomSheet<VirtualFolder>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Выберите папку', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                itemCount: widget.existingFolders.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
-                itemBuilder: (_, i) {
-                  final f = widget.existingFolders[i];
                   return ListTile(
                     leading: Icon(f.id == 'trash' ? Icons.delete_outline : Icons.folder_outlined),
                     title: Text(f.name),
