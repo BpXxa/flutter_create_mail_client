@@ -7,6 +7,7 @@ import 'rule_builder.dart';
 import 'storage_service.dart';
 import 'accounts_screen.dart';
 import 'rules_manager_screen.dart';
+import 'menu_editor_screen.dart';
 
 void main() => runApp(const CleanMailApp());
 
@@ -43,6 +44,7 @@ class _SenderHeader {
 class _InboxScreenState extends State<InboxScreen> {
   List<MailAccountConfig> _accounts = [];
   List<VirtualFolder> _folders = [VirtualFolder(id: 'all', name: 'Входящие')];
+  List<MenuNode> _menuTree = [];
   Set<String> _deletedUids = {};
   List<CleanEmail> _allEmails = [];
   bool _isLoading = false;
@@ -99,37 +101,28 @@ class _InboxScreenState extends State<InboxScreen> {
     final accs = await StorageService.loadAccounts();
     final flds = await StorageService.loadFolders();
     final dels = await StorageService.loadDeletedUids();
+    final tree = await StorageService.loadMenuTree();
     final cachedEmails = await StorageService.loadEmails();
 
-    // Прогоняем кэш через актуальные правила, чтобы теги всегда были свежими
-  final delChanged = RuleEngine.applyRulesToEmails(cachedEmails, flds, deletedUids: dels);
-  if (delChanged) StorageService.saveDeletedUids(dels);
+    for (final m in cachedEmails) {
+      if (dels.contains('${m.account}_${m.uid}')) m.folderId = 'trash';
+    }
+    RuleEngine.applyRulesToEmails(cachedEmails, flds);
 
     setState(() {
       _accounts = accs;
       _folders = flds;
       _deletedUids = dels;
+      _menuTree = tree;
       _allEmails = cachedEmails;
     });
     if (_accounts.isNotEmpty) _syncAll();
   }
 
-  void _openAccounts() {
-    Navigator.push(context, MaterialPageRoute(
-      builder: (_) => AccountsScreen(
-        accounts: _accounts,
-        onChanged: () {
-          final activeEmails = _accounts.map((a) => a.email).toSet();
-          setState(() => _allEmails.removeWhere((e) => !activeEmails.contains(e.account)));
-          StorageService.saveEmails(_allEmails);
-        },
-      ),
-    ));
-  }
-
   void _moveToTrash(CleanEmail email) {
     setState(() {
-      email.isDeleted = true;
+      email.folderId = 'trash';
+      email.sliceTags.clear();
       _deletedUids.add('${email.account}_${email.uid}');
     });
     StorageService.saveDeletedUids(_deletedUids);
@@ -138,112 +131,19 @@ class _InboxScreenState extends State<InboxScreen> {
 
   void _restoreFromTrash(CleanEmail email) {
     setState(() {
-      email.isDeleted = false;
+      email.folderId = 'all';
       _deletedUids.remove('${email.account}_${email.uid}');
+      RuleEngine.applyRulesToEmails([email], _folders);
     });
     StorageService.saveDeletedUids(_deletedUids);
     StorageService.saveEmails(_allEmails);
   }
 
-  Future<void> _syncAll() async {
-    if (_accounts.isEmpty) {
-      _openAccounts();
-      return;
-    }
-    setState(() => _isLoading = true);
-    try {
-      bool changed = false;
-      for (final acc in _accounts) {
-        final accEmails = _allEmails.where((e) => e.account == acc.email).toList();
-        final knownUids = accEmails.map((e) => e.uid).toSet();
-
-        // Дельта-сверка с сервером
-        final delta = await MailService.syncDelta(acc, knownUids);
-        final List<CleanEmail> newMails = delta['new'];
-        final Map<String, bool> flags = delta['flags'];
-
-        // Обновляем статусы прочтения у уже загруженных писем
-        for (final m in accEmails) {
-          if (flags.containsKey(m.uid) && m.isRead != flags[m.uid]) {
-            m.isRead = flags[m.uid]!;
-            changed = true;
-          }
-        }
-
-        // Добавляем только новые письма и вешаем на них теги
-        if (newMails.isNotEmpty) {
-          for (final m in newMails) {
-            m.isDeleted = _deletedUids.contains('${m.account}_${m.uid}');
-          }
-           final delChanged = RuleEngine.applyRulesToEmails(newMails, _folders, deletedUids: _deletedUids);
-        if (delChanged) StorageService.saveDeletedUids(_deletedUids);
-          _allEmails.addAll(newMails);
-          changed = true;
-        }
-      }
-
-      if (changed) {
-        _allEmails.sort((a, b) => b.date.compareTo(a.date));
-        _senderOrder.clear();
-        setState(() {});
-        await StorageService.saveEmails(_allEmails);
-      }
-
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e'), duration: const Duration(seconds: 7)));
-      }
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-  Future<void> _loadOlder() async {
-    if (_accounts.isEmpty || _isLoading) return;
-    setState(() => _isLoading = true);
-    try {
-      final existingKeys = _allEmails.map((e) => '${e.account}_${e.uid}').toSet();
-      final List<CleanEmail> older = [];
-
-      for (final acc in _accounts) {
-        final accMails = _allEmails.where((e) => e.account == acc.email).toList();
-        if (accMails.isEmpty) continue;
-        final minUid = accMails.map((e) => int.tryParse(e.uid) ?? 0).reduce((a, b) => a < b ? a : b);
-        if (minUid > 1) {
-          final fetched = await MailService.fetchHeaders(acc, limit: 100, beforeUid: minUid);
-          for (final m in fetched) {
-            final key = '${m.account}_${m.uid}';
-            if (!existingKeys.contains(key)) {
-              m.isDeleted = _deletedUids.contains(key);
-              older.add(m);
-            }
-          }
-        }
-      }
-      if (older.isNotEmpty) {
-      final delChanged = RuleEngine.applyRulesToEmails(older, _folders, deletedUids: _deletedUids);
-      if (delChanged) StorageService.saveDeletedUids(_deletedUids);
-        setState(() {
-          _allEmails.addAll(older);
-          _allEmails.sort((a, b) => b.date.compareTo(a.date));
-        });
-        await StorageService.saveEmails(_allEmails);
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Загружено еще ${older.length} заголовков')));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-    } finally {
-      setState(() => _isLoading = false);
-    }
-  }
-
   Future<void> _emptyTrash() async {
-    final trashMails = _allEmails.where((e) => e.isDeleted).toList();
+    final trashMails = _allEmails.where((e) => e.folderId == 'trash').toList();
     if (trashMails.isEmpty) return;
 
     setState(() => _isLoading = true);
-    // Группируем письма по ящикам и удаляем пачкой (1 соединение на сервер)
     final Map<String, List<String>> byAccount = {};
     for (final mail in trashMails) {
       byAccount.putIfAbsent(mail.account, () => []).add(mail.uid);
@@ -257,7 +157,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
     await StorageService.saveDeletedUids(_deletedUids);
     setState(() {
-      _allEmails.removeWhere((e) => e.isDeleted);
+      _allEmails.removeWhere((e) => e.folderId == 'trash');
       _isLoading = false;
     });
     await StorageService.saveEmails(_allEmails);
@@ -268,14 +168,12 @@ class _InboxScreenState extends State<InboxScreen> {
     final folder = _folders[index];
     if (folder.id == 'all' || folder.id == 'trash') return;
 
-    // Собираем саму папку и все её дочерние подпапки
-    final subFolders = _folders.where((f) => f.parentId == folder.id).toList();
-    final idsToRemove = {folder.id, ...subFolders.map((f) => f.id)};
-    final affectedEmails = _allEmails
-        .where((e) => !e.isDeleted && e.tags.any((t) => idsToRemove.contains(t)))
-        .toList();
-
-    final subNote = subFolders.isNotEmpty ? ' (и вложенных папок: ${subFolders.length})' : '';
+    // Ищем дочерние подпапки в дереве меню _menuTree
+    final node = _menuTree.where((n) => n.folderId == folder.id).firstOrNull;
+    final idsToRemove = {folder.id, ...?node?.childIds};
+    final subCount = idsToRemove.length - 1;
+    final affectedEmails = _allEmails.where((e) => idsToRemove.contains(e.folderId)).toList();
+    final subNote = subCount > 0 ? ' (и вложенных папок: $subCount)' : '';
 
     showDialog(
       context: context,
@@ -289,12 +187,18 @@ class _InboxScreenState extends State<InboxScreen> {
               Navigator.pop(ctx);
               setState(() {
                 for (final m in _allEmails) {
-                  m.tags.removeWhere((t) => idsToRemove.contains(t));
+                  if (idsToRemove.contains(m.folderId)) m.folderId = 'all';
+                  m.sliceTags.removeWhere((t) => idsToRemove.contains(t));
                 }
                 _folders.removeWhere((f) => idsToRemove.contains(f.id));
+                _menuTree.removeWhere((n) => idsToRemove.contains(n.folderId));
+                for (final n in _menuTree) {
+                  n.childIds.removeWhere((cId) => idsToRemove.contains(cId));
+                }
                 _selectedFolderIdx = 0;
               });
               StorageService.saveFolders(_folders);
+              StorageService.saveMenuTree(_menuTree);
               StorageService.saveEmails(_allEmails);
             },
             child: const Text('Во Входящие'),
@@ -307,9 +211,14 @@ class _InboxScreenState extends State<InboxScreen> {
               }
               setState(() {
                 _folders.removeWhere((f) => idsToRemove.contains(f.id));
+                _menuTree.removeWhere((n) => idsToRemove.contains(n.folderId));
+                for (final n in _menuTree) {
+                  n.childIds.removeWhere((cId) => idsToRemove.contains(cId));
+                }
                 _selectedFolderIdx = 0;
               });
               StorageService.saveFolders(_folders);
+              StorageService.saveMenuTree(_menuTree);
             },
             child: const Text('В Корзину'),
           ),
@@ -323,39 +232,18 @@ class _InboxScreenState extends State<InboxScreen> {
       if (isUpdate) {
         final idx = _folders.indexWhere((f) => f.id == folder.id);
         if (idx != -1) _folders[idx] = folder;
-        // Если папка сама стала подпапкой, её бывшие дочерние папки поднимаем на 1-й уровень
-        if (folder.parentId != null) {
-          for (int i = 0; i < _folders.length; i++) {
-            if (_folders[i].parentId == folder.id) {
-              final c = _folders[i];
-              _folders[i] = VirtualFolder(id: c.id, name: c.name, hideFromInbox: c.hideFromInbox, rules: c.rules);
-            }
-          }
-        }
       } else {
         _folders.insert(_folders.length - 1, folder);
       }
-      final delChanged = RuleEngine.applyRulesToEmails(_allEmails, _folders, clearExisting: true, deletedUids: _deletedUids);
-      if (delChanged) StorageService.saveDeletedUids(_deletedUids);
+      // Перепроверяем только отредактированную папку (и новые письма во 'all'), остальные не трогаем
+      RuleEngine.applyRulesToEmails(_allEmails, _folders, recheckFolderId: isUpdate ? folder.id : null);
+      for (final m in _allEmails) {
+        if (m.folderId == 'trash') _deletedUids.add('${m.account}_${m.uid}');
+      }
     });
+    StorageService.saveDeletedUids(_deletedUids);
     StorageService.saveFolders(_folders);
     StorageService.saveEmails(_allEmails);
-  }
-
-  void _openRulesEditor() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RulesManagerScreen(
-          folders: _folders,
-          onSaveFolder: _saveOrUpdateFolder,
-          onDeleteFolder: (folder) {
-            final idx = _folders.indexWhere((f) => f.id == folder.id);
-            if (idx != -1) _confirmDeleteFolder(idx);
-          },
-        ),
-      ),
-    );
   }
 
   @override
