@@ -459,6 +459,22 @@ class _InboxScreenState extends State<InboxScreen> {
     final hidingMap = <String, int>{};
     final tagIndices = <int>[];
 
+    final totalByFolder = <String, int>{};
+    final unreadByFolder = <String, int>{};
+    final totalByTag = <String, int>{};
+
+    for (final m in _allEmails) {
+      totalByFolder[m.folderId] = (totalByFolder[m.folderId] ?? 0) + 1;
+      if (!m.isRead) {
+        unreadByFolder[m.folderId] = (unreadByFolder[m.folderId] ?? 0) + 1;
+      }
+      if (m.folderId != 'trash') {
+        for (final tag in m.sliceTags) {
+          totalByTag[tag] = (totalByTag[tag] ?? 0) + 1;
+        }
+      }
+    }
+
     for (int i = 0; i < _folders.length; i++) {
       final f = _folders[i];
       if (f.id == 'all' || f.id == 'trash') continue;
@@ -471,29 +487,48 @@ class _InboxScreenState extends State<InboxScreen> {
 
     final seenIds = <String>{};
     final treeWidgets = <Widget>[
-      if (inboxIdx != -1) _buildDrawerFolderTile(inboxIdx),
+      if (inboxIdx != -1)
+        _buildDrawerFolderTile(
+          inboxIdx,
+          totalCount: totalByFolder['all'] ?? 0,
+          unreadCount: unreadByFolder['all'] ?? 0,
+        ),
     ];
 
     for (final node in _menuTree) {
       final pIdx = hidingMap[node.folderId];
       if (pIdx == null || seenIds.contains(node.folderId)) continue;
       seenIds.add(node.folderId);
-      treeWidgets.add(_buildDrawerFolderTile(pIdx, level: 1));
+      treeWidgets.add(_buildDrawerFolderTile(
+        pIdx,
+        level: 1,
+        totalCount: totalByFolder[node.folderId] ?? 0,
+        unreadCount: unreadByFolder[node.folderId] ?? 0,
+      ));
       for (final cId in node.childIds) {
         final cIdx = hidingMap[cId];
         if (cIdx != null && !seenIds.contains(cId)) {
           seenIds.add(cId);
-          treeWidgets.add(_buildDrawerFolderTile(cIdx, level: 2));
+          treeWidgets.add(_buildDrawerFolderTile(
+            cIdx,
+            level: 2,
+            totalCount: totalByFolder[cId] ?? 0,
+            unreadCount: unreadByFolder[cId] ?? 0,
+          ));
         }
       }
     }
 
     for (final entry in hidingMap.entries) {
       if (!seenIds.contains(entry.key)) {
-        treeWidgets.add(_buildDrawerFolderTile(entry.value, level: 1));
+        treeWidgets.add(_buildDrawerFolderTile(
+          entry.value,
+          level: 1,
+          totalCount: totalByFolder[entry.key] ?? 0,
+          unreadCount: unreadByFolder[entry.key] ?? 0,
+        ));
       }
     }
-
     return Drawer(
       child: SafeArea(
         child: Column(
@@ -508,10 +543,16 @@ class _InboxScreenState extends State<InboxScreen> {
                 children: [
                   ...treeWidgets,
                   if (tagIndices.isNotEmpty) const Divider(height: 12, indent: 16, endIndent: 16),
-                  ...tagIndices.map((idx) => _buildDrawerFolderTile(idx)),
+                  ...tagIndices.map((idx) => _buildDrawerFolderTile(
+                        idx,
+                        totalCount: totalByTag[_folders[idx].id] ?? 0,
+                      )),
                   if (trashIdx != -1) ...[
                     const Divider(height: 12, indent: 16, endIndent: 16),
-                    _buildDrawerFolderTile(trashIdx),
+                    _buildDrawerFolderTile(
+                      trashIdx,
+                      totalCount: totalByFolder['trash'] ?? 0,
+                    ),
                   ],
                 ],
               ),
@@ -704,12 +745,18 @@ class _InboxScreenState extends State<InboxScreen> {
     return '${two(local.day)}.${two(local.month)}.${local.year.toString().substring(2)}';
   }
 
-  Widget _buildDrawerFolderTile(int index, {int level = 0}) {
+  Widget _buildDrawerFolderTile(
+    int index, {
+    int level = 0,
+    required int totalCount,
+    int unreadCount = 0,
+  }) {
     final f = _folders[index];
-    final count = RuleEngine.filterEmails(_allEmails, f).length;
     final isSelected = index == _selectedFolderIdx;
     final cs = Theme.of(context).colorScheme;
     final isChild = level > 0;
+    final isInboxOrSub = f.id == 'all' || f.hideFromInbox;
+    final hasUnread = isInboxOrSub && unreadCount > 0;
 
     final IconData icon;
     if (f.id == 'trash') {
@@ -724,6 +771,14 @@ class _InboxScreenState extends State<InboxScreen> {
       icon = isSelected ? Icons.folder : Icons.folder_outlined;
     }
 
+    final Color? highlightColor = (!isSelected && hasUnread)
+        ? (Theme.of(context).brightness == Brightness.dark
+            ? Colors.amber.shade400
+            : Colors.amber.shade800)
+        : null;
+
+    final countText = hasUnread ? '$unreadCount/$totalCount' : '$totalCount';
+
     return ListTile(
       dense: isChild,
       contentPadding: EdgeInsets.only(left: 16.0 + level * 20.0, right: 16),
@@ -731,12 +786,31 @@ class _InboxScreenState extends State<InboxScreen> {
       leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isChild) Text('└─ ', style: TextStyle(color: cs.outline, fontWeight: FontWeight.bold)),
-          Icon(icon, size: isChild ? 20 : 24),
+          if (isChild)
+            Text(
+              '└─ ',
+              style: TextStyle(
+                color: highlightColor ?? cs.outline,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          Icon(icon, size: isChild ? 20 : 24, color: highlightColor),
         ],
       ),
-      title: Text(f.name, style: TextStyle(fontWeight: f.id == 'all' || isSelected ? FontWeight.bold : FontWeight.normal)),
-      trailing: Text('$count'),
+      title: Text(
+        f.name,
+        style: TextStyle(
+          fontWeight: (f.id == 'all' || isSelected || hasUnread) ? FontWeight.bold : FontWeight.normal,
+          color: highlightColor,
+        ),
+      ),
+      trailing: Text(
+        countText,
+        style: TextStyle(
+          fontWeight: hasUnread ? FontWeight.bold : FontWeight.normal,
+          color: highlightColor,
+        ),
+      ),
       onTap: () {
         setState(() => _selectedFolderIdx = index);
         Navigator.pop(context);
@@ -749,6 +823,7 @@ class _InboxScreenState extends State<InboxScreen> {
             },
     );
   }
+
   Widget _buildGroupHeader(_SenderHeader header) {
     final cs = Theme.of(context).colorScheme;
     final hasUnread = header.unreadCount > 0;
