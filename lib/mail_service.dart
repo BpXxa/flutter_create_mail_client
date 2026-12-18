@@ -311,6 +311,13 @@ class MailService {
     String fileName, {
     int? attachmentIndex,
   }) async {
+    final dir = await getTemporaryDirectory();
+    final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final cachedFile = File('${dir.path}/att_${uid}_$safeName');
+    if (await cachedFile.exists() && await cachedFile.length() > 0) {
+      return cachedFile.path;
+    }
+
     final client = ImapClient(isLogEnabled: false);
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
@@ -348,12 +355,9 @@ class MailService {
       if (target != null) {
         final bytes = msg.getPart(target.fetchId)?.decodeContentBinary();
         if (bytes != null) {
-          final dir = await getTemporaryDirectory();
-          final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-          final file = File('${dir.path}/$safeName');
-          await file.writeAsBytes(bytes);
+          await cachedFile.writeAsBytes(bytes);
           await client.logout();
-          return file.path;
+          return cachedFile.path;
         }
       }
       await client.logout();
