@@ -181,3 +181,41 @@ int pickDefaultAccountColor(Iterable<int?> usedColors) {
   }
   return kAccountColors[usedSet.length % kAccountColors.length];
 }
+class MailContact {
+  final String name;
+  final String email;
+
+  MailContact({required this.name, required this.email});
+
+  Map<String, dynamic> toJson() => {'name': name, 'email': email};
+
+  factory MailContact.fromJson(Map<String, dynamic> j) => MailContact(
+        name: j['name'] ?? '',
+        email: j['email'] ?? '',
+      );
+}
+
+final _junkAddressPattern = RegExp(
+  r'(no-?reply|donotreply|mailer-daemon|notification|subscribe|newsletter|bounce|postmaster|robot|automated|info@|support@|billing@)',
+  caseSensitive: false,
+);
+
+List<MailContact> extractCleanHistoryContacts(
+  List<CleanEmail> emails,
+  List<MailContact> savedContacts,
+) {
+  final savedSet = savedContacts.map((c) => c.email.trim().toLowerCase()).toSet();
+  final Map<String, MailContact> historyMap = {};
+
+  for (final m in emails) {
+    final addr = m.senderEmail.trim();
+    final lower = addr.toLowerCase();
+    if (addr.isEmpty || !addr.contains('@')) continue;
+    if (savedSet.contains(lower) || historyMap.containsKey(lower)) continue;
+    if (_junkAddressPattern.hasMatch(lower)) continue;
+
+    final cleanName = m.senderName.trim() == addr ? '' : m.senderName.trim();
+    historyMap[lower] = MailContact(name: cleanName, email: addr);
+  }
+  return historyMap.values.toList();
+}
