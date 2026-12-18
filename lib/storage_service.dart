@@ -13,7 +13,11 @@ class StorageService {
   static Future<void> saveAccounts(List<MailAccountConfig> list) async {
     final prefs = await SharedPreferences.getInstance();
     final data = list.map((a) => jsonEncode({
-      'email': a.email, 'pass': a.password, 'imap': a.imapHost, 'smtp': a.smtpHost,
+      'email': a.email,
+      'pass': a.password,
+      'imap': a.imapHost,
+      'smtp': a.smtpHost,
+      'color': a.colorValue,
     })).toList();
     await prefs.setStringList(_accKey, data);
   }
@@ -21,10 +25,29 @@ class StorageService {
   static Future<List<MailAccountConfig>> loadAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_accKey) ?? [];
-    return data.map((s) {
+    final List<MailAccountConfig> result = [];
+    bool needsSave = false;
+
+    for (final s in data) {
       final m = jsonDecode(s);
-      return MailAccountConfig(email: m['email'], password: m['pass'], imapHost: m['imap'], smtpHost: m['smtp']);
-    }).toList();
+      int? c = m['color'] as int?;
+      if (c == null) {
+        c = pickDefaultAccountColor(result.map((a) => a.colorValue));
+        needsSave = true;
+      }
+      result.add(MailAccountConfig(
+        email: m['email'],
+        password: m['pass'],
+        imapHost: m['imap'],
+        smtpHost: m['smtp'],
+        colorValue: c,
+      ));
+    }
+
+    if (needsSave) {
+      await saveAccounts(result);
+    }
+    return result;
   }
 
   static Future<void> saveDeletedUids(Set<String> uids) async {
