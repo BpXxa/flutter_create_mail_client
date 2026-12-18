@@ -8,6 +8,9 @@ import 'storage_service.dart';
 import 'accounts_screen.dart';
 import 'rules_manager_screen.dart';
 import 'menu_editor_screen.dart';
+import 'package:flutter/rendering.dart';
+import 'compose_screen.dart';
+import 'contacts_screen.dart';
 
 void main() => runApp(const CleanMailApp());
 
@@ -53,6 +56,8 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _groupBySender = false;
   final Set<String> _expandedSenders = {};
   List<String> _senderOrder = [];
+  List<MailContact> _contacts = [];
+  bool _showComposeFab = true;
 
   List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
     final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
@@ -96,6 +101,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final dels = await StorageService.loadDeletedUids();
     final tree = await StorageService.loadMenuTree();
     final cachedEmails = await StorageService.loadEmails();
+    final savedContacts = await StorageService.loadContacts();
 
     for (final m in cachedEmails) {
       if (dels.contains('${m.account}_${m.uid}')) m.folderId = 'trash';
@@ -108,6 +114,7 @@ class _InboxScreenState extends State<InboxScreen> {
       _deletedUids = dels;
       _menuTree = tree;
       _allEmails = cachedEmails;
+      _contacts = savedContacts;
     });
     if (_accounts.isNotEmpty) _syncAll();
   }
@@ -124,7 +131,43 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     ));
   }
+  
+  void _openContacts() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ContactsScreen(
+          contacts: _contacts,
+          onChanged: () => setState(() {}),
+        ),
+      ),
+    );
+  }
 
+  Future<bool> _addContact(MailContact contact) async {
+    final exists = _contacts.any((c) => c.email.trim().toLowerCase() == contact.email.trim().toLowerCase());
+    if (exists) return false;
+    setState(() => _contacts.add(contact));
+    await StorageService.saveContacts(_contacts);
+    return true;
+  }
+  void _openCompose() {
+    if (_accounts.isEmpty) {
+      _openAccounts();
+      return;
+    }
+    final history = extractCleanHistoryContacts(_allEmails, _contacts);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ComposeScreen(
+          accounts: _accounts,
+          savedContacts: _contacts,
+          historyContacts: history,
+        ),
+      ),
+    );
+  }
   void _moveToTrash(CleanEmail email) {
     setState(() {
       email.folderId = 'trash';
