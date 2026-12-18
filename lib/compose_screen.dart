@@ -22,7 +22,7 @@ class ComposeScreen extends StatefulWidget {
 
 class _ComposeScreenState extends State<ComposeScreen> {
   late MailAccountConfig _selectedAccount;
-  final _toCtrl = TextEditingController();
+  TextEditingController? _toFieldCtrl;
   final _subjCtrl = TextEditingController();
   final _bodyCtrl = TextEditingController();
   final List<File> _attachments = [];
@@ -45,7 +45,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   Future<void> _send() async {
-    final to = _toCtrl.text.trim();
+    final to = (_toFieldCtrl?.text ?? '').trim();
     if (to.isEmpty || !to.contains('@')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Укажите корректный адрес получателя')),
@@ -60,6 +60,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
       body: _bodyCtrl.text,
       attachments: _attachments,
     );
+    if (_attachments.isNotEmpty) {
+      await FilePicker.platform.clearTemporaryFiles();
+    }
     if (!mounted) return;
     setState(() => _isSending = false);
     if (ok) {
@@ -125,9 +128,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
                     return allSuggestions.where((c) =>
                         c.email.toLowerCase().contains(q) || c.name.toLowerCase().contains(q));
                   },
-                  onSelected: (selection) => _toCtrl.text = selection.email,
+                  onSelected: (selection) => _toFieldCtrl?.text = selection.email,
                   fieldViewBuilder: (ctx, fieldCtrl, focusNode, onFieldSubmitted) {
-                    fieldCtrl.addListener(() => _toCtrl.text = fieldCtrl.text);
+                    _toFieldCtrl = fieldCtrl;
                     return TextField(
                       controller: fieldCtrl,
                       focusNode: focusNode,
