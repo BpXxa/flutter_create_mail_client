@@ -159,5 +159,31 @@ class StorageService {
       return [];
     }
   }
-}
 
+  static Future<File> _getContactsFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/contacts.json');
+  }
+
+  static Future<void> saveContacts(List<MailContact> contacts) async {
+    try {
+      final file = await _getContactsFile();
+      final jsonStr = jsonEncode(contacts.map((c) => c.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи контактов: $e');
+    }
+  }
+
+  static Future<List<MailContact>> loadContacts() async {
+    try {
+      final file = await _getContactsFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => MailContact.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения контактов: $e');
+      return [];
+    }
+  }
+}
