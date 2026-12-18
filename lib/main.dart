@@ -344,6 +344,118 @@ class _InboxScreenState extends State<InboxScreen> {
     await StorageService.saveEmails(_allEmails);
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Корзина очищена на сервере')));
   }
+  Future<void> _markFolderRead(VirtualFolder folder) async {
+    final unread = _allEmails.where((e) => e.folderId == folder.id && !e.isRead).toList();
+    if (unread.isEmpty) return;
+
+    final Map<String, List<String>> byAccount = {};
+    setState(() {
+      for (final m in unread) {
+        m.isRead = true;
+        m.sliceTags.remove('unread');
+        byAccount.putIfAbsent(m.account, () => []).add(m.uid);
+      }
+    });
+    StorageService.saveEmails(_allEmails);
+
+    for (final entry in byAccount.entries) {
+      final cfg = _accounts.where((a) => a.email == entry.key).firstOrNull;
+      if (cfg != null) {
+        await MailService.setFlagsBatch(cfg, entry.value, r'\Seen');
+      }
+    }
+  }
+
+  void _showFolderTtlDialog(int index) {
+    final folder = _folders[index];
+    final ctrl = TextEditingController(text: folder.ttlDays.toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Срок жизни: «${folder.name}»'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Хранить дней (0 — бессрочно)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () {
+              final days = (int.tryParse(ctrl.text.trim()) ?? 0).clamp(0, 36500);
+              Navigator.pop(ctx);
+              setState(() {
+                _folders[index] = VirtualFolder(
+                  id: folder.id,
+                  name: folder.name,
+                  hideFromInbox: folder.hideFromInbox,
+                  isEnabled: folder.isEnabled,
+                  rules: folder.rules,
+                  ttlDays: days,
+                );
+                _applyFolderTtl(_allEmails, _folders);
+              });
+              StorageService.saveFolders(_folders);
+              StorageService.saveDeletedUids(_deletedUids);
+              StorageService.saveEmails(_allEmails);
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showFolderActions(int index) {
+    final folder = _folders[index];
+    final isInbox = folder.id == 'all';
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(folder.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.done_all),
+              title: const Text('Прочитать всё'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _markFolderRead(folder);
+              },
+            ),
+            if (!isInbox) ...[
+              ListTile(
+                leading: const Icon(Icons.auto_delete_outlined),
+                title: const Text('Срок жизни писем'),
+                subtitle: Text(folder.ttlDays > 0 ? '${folder.ttlDays} дн.' : 'Бессрочно'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showFolderTtlDialog(index);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('Удалить папку', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _confirmDeleteFolder(index);
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   void _confirmDeleteFolder(int index) {
     final folder = _folders[index];
@@ -937,13 +1049,13 @@ class _InboxScreenState extends State<InboxScreen> {
         setState(() => _selectedFolderIdx = index);
         Navigator.pop(context);
       },
-      onLongPress: (f.id == 'all' || f.id == 'trash' || !f.hideFromInbox)
+      onLongPress: (f.id == 'trash' || !f.hideFromInbox)
           ? null
           : () {
               Navigator.pop(context);
-              _confirmDeleteFolder(index);
+              _showFolderActions(index);
             },
-    );
+
   }
 
   Widget _buildGroupHeader(_SenderHeader header) {
