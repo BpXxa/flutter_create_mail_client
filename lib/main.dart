@@ -498,7 +498,7 @@ class _InboxScreenState extends State<InboxScreen> {
                       return false;
                     },
                     child: ListView.separated(
-                      itemCount: displayItems.length + (isTrash ? 0 : 1),
+                         itemCount: displayItems.length + (isInbox ? 1 : 0),
                       separatorBuilder: (_, idx) {
                         if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
                           final header = displayItems[idx] as _SenderHeader;
