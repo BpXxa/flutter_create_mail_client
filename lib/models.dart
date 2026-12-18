@@ -122,6 +122,7 @@ class VirtualFolder {
   final bool hideFromInbox;
   final bool isEnabled;
   final List<FilterRule> rules;
+  final int ttlDays;
 
   VirtualFolder({
     required this.id,
@@ -129,6 +130,7 @@ class VirtualFolder {
     this.hideFromInbox = true,
     this.isEnabled = true,
     this.rules = const [],
+    this.ttlDays = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -137,6 +139,7 @@ class VirtualFolder {
         'hide': hideFromInbox,
         'enabled': isEnabled,
         'rules': rules.map((r) => r.toJson()).toList(),
+        'ttlDays': ttlDays,
       };
 
   factory VirtualFolder.fromJson(Map<String, dynamic> j) => VirtualFolder(
@@ -145,6 +148,7 @@ class VirtualFolder {
         hideFromInbox: j['hide'] ?? true,
         isEnabled: j['enabled'] ?? true,
         rules: (j['rules'] as List).map((r) => FilterRule.fromJson(r)).toList(),
+        ttlDays: j['ttlDays'] ?? 0,
       );
 }
 
