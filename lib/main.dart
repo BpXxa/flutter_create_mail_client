@@ -99,6 +99,28 @@ class _InboxScreenState extends State<InboxScreen> {
     super.initState();
     _initData();
   }
+    bool _applyFolderTtl(List<CleanEmail> emails, List<VirtualFolder> folders) {
+    final now = DateTime.now();
+    final ttlMap = <String, int>{};
+    for (final f in folders) {
+      if (f.ttlDays > 0 && f.id != 'all' && f.id != 'trash') {
+        ttlMap[f.id] = f.ttlDays;
+      }
+    }
+    if (ttlMap.isEmpty) return false;
+
+    bool moved = false;
+    for (final m in emails) {
+      final ttl = ttlMap[m.folderId];
+      if (ttl != null && now.difference(m.date).inDays >= ttl) {
+        m.folderId = 'trash';
+        m.sliceTags.clear();
+        _deletedUids.add('${m.account}_${m.uid}');
+        moved = true;
+      }
+    }
+    return moved;
+  }
   Future<void> _initData() async {
     final accs = await StorageService.loadAccounts();
     final flds = await StorageService.loadFolders();
@@ -111,7 +133,11 @@ class _InboxScreenState extends State<InboxScreen> {
       if (dels.contains('${m.account}_${m.uid}')) m.folderId = 'trash';
     }
     RuleEngine.applyRulesToEmails(cachedEmails, flds);
-
+    final ttlMoved = _applyFolderTtl(cachedEmails, flds);
+    if (ttlMoved) {
+      StorageService.saveDeletedUids(dels);
+      StorageService.saveEmails(cachedEmails);
+    }
     setState(() {
       _accounts = accs;
       _folders = flds;
@@ -233,6 +259,7 @@ class _InboxScreenState extends State<InboxScreen> {
       }
 
       if (changed) {
+        _applyFolderTtl(_allEmails, _folders);
         _allEmails.sort((a, b) => b.date.compareTo(a.date));
         _senderOrder.clear();
         _rebuildHistoryContacts();
@@ -383,7 +410,19 @@ class _InboxScreenState extends State<InboxScreen> {
     setState(() {
       if (isUpdate) {
         final idx = _folders.indexWhere((f) => f.id == folder.id);
-        if (idx != -1) _folders[idx] = folder;
+        if (idx != -1) {
+          final oldTtl = _folders[idx].ttlDays;
+          _folders[idx] = (folder.ttlDays == 0 && oldTtl > 0)
+              ? VirtualFolder(
+                  id: folder.id,
+                  name: folder.name,
+                  hideFromInbox: folder.hideFromInbox,
+                  isEnabled: folder.isEnabled,
+                  rules: folder.rules,
+                  ttlDays: oldTtl,
+                )
+              : folder;
+        }
         if (!folder.hideFromInbox) {
           _menuTree.removeWhere((n) => n.folderId == folder.id);
           for (final n in _menuTree) {
@@ -408,7 +447,6 @@ class _InboxScreenState extends State<InboxScreen> {
     StorageService.saveMenuTree(_menuTree);
     StorageService.saveEmails(_allEmails);
   }
-
 
   void _openRulesEditor() {
     Navigator.push(
