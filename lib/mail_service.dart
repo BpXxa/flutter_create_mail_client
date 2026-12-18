@@ -259,6 +259,48 @@ class MailService {
       return false;
     }
   }
+    static Future<bool> sendEmail(
+    MailAccountConfig cfg, {
+    required String to,
+    required String subject,
+    required String body,
+    List<File> attachments = const [],
+  }) async {
+    final client = SmtpClient('clean_mail_client', isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.smtpHost, 465, isSecure: true);
+      await client.ehlo();
+      await client.authenticate(cfg.email, cfg.password, AuthMechanism.plain);
+
+      final MessageBuilder builder;
+      if (attachments.isEmpty) {
+        builder = MessageBuilder.prepareMultipartAlternativeMessage(
+          plainText: body,
+          htmlText: body.replaceAll('\n', '<br>'),
+        );
+      } else {
+        builder = MessageBuilder.prepareMultipartMixedMessage()
+          ..addTextPlain(body);
+        for (final file in attachments) {
+          if (await file.exists()) {
+            await builder.addFile(file, MediaType.guessFromFileName(file.path));
+          }
+        }
+      }
+
+      builder
+        ..from = [MailAddress('', cfg.email)]
+        ..to = [MailAddress('', to)]
+        ..subject = subject;
+
+      await client.sendMessage(builder.buildMimeMessage());
+      await client.quit();
+      return true;
+    } catch (e) {
+      print('Ошибка отправки SMTP: $e');
+      return false;
+    }
+  }
     static Future<String?> downloadAttachment(MailAccountConfig cfg, String uid, String fileName) async {
     final client = ImapClient(isLogEnabled: false);
     try {
