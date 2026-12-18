@@ -26,6 +26,7 @@ jobs:
           key: android-debug-keystore-v1
       - run: sed -i 's/gradlePluginPortal()/mavenCentral()\n        gradlePluginPortal()/' android/settings.gradle.kts
       - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <queries><intent><action android:name="android.intent.action.VIEW" \/><data android:scheme="https" \/><\/intent><\/queries>\n    <application/' android/app/src/main/AndroidManifest.xml
+      - run: sed -i 's/android:label="flutter_create_mail_client"/android:label="Ravenail"/' android/app/src/main/AndroidManifest.xml
       - name: Cache Gradle packages
         uses: actions/cache@v4
         with:
@@ -36,6 +37,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
       - run: flutter pub get
+      - run: dart run flutter_launcher_icons
       - run: flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
         with:
