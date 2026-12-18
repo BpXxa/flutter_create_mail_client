@@ -142,6 +142,7 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
         name: name,
         hideFromInbox: isTrash ? true : _hideFromInbox,
         rules: _folderRules,
+        ttlDays: target?.ttlDays ?? 0,
       ),
       target != null,
     );
