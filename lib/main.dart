@@ -460,36 +460,59 @@ class _InboxScreenState extends State<InboxScreen> {
         ],
       ),
       drawer: _buildDrawer(),
+      floatingActionButton: AnimatedSlide(
+        duration: const Duration(milliseconds: 200),
+        offset: _showComposeFab ? Offset.zero : const Offset(0, 2),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          opacity: _showComposeFab ? 1 : 0,
+          child: FloatingActionButton(
+            onPressed: _showComposeFab ? _openCompose : null,
+            tooltip: 'Написать письмо',
+            child: const Icon(Icons.edit_square),
+          ),
+        ),
+      ),
       body: Column(
         children: [
           if (_isLoading) const LinearProgressIndicator(),
           Expanded(
             child: displayItems.isEmpty
                 ? Center(child: Text(isTrash ? 'Корзина пуста' : 'Нет писем'))
-                : ListView.separated(
-                    itemCount: displayItems.length + (isTrash ? 0 : 1),
-                    separatorBuilder: (_, idx) {
-                      if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
-                        final header = displayItems[idx] as _SenderHeader;
-                        if (header.isExpanded) return const SizedBox.shrink();
+                : NotificationListener<UserScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.direction == ScrollDirection.reverse && _showComposeFab) {
+                        setState(() => _showComposeFab = false);
+                      } else if (notification.direction == ScrollDirection.forward && !_showComposeFab) {
+                        setState(() => _showComposeFab = true);
                       }
-                      return const Divider(height: 1);
+                      return false;
                     },
-                    itemBuilder: (ctx, i) {
-                      if (i == displayItems.length) {
-                        return Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.history),
-                            label: const Text('Загрузить еще 100 из архива'),
-                            onPressed: _isLoading ? null : _loadOlder,
-                          ),
-                        );
-                      }
-                      final item = displayItems[i];
-                      if (item is _SenderHeader) return _buildGroupHeader(item);
-                      return _buildEmailTile(item as CleanEmail, isTrash);
-                    },
+                    child: ListView.separated(
+                      itemCount: displayItems.length + (isTrash ? 0 : 1),
+                      separatorBuilder: (_, idx) {
+                        if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
+                          final header = displayItems[idx] as _SenderHeader;
+                          if (header.isExpanded) return const SizedBox.shrink();
+                        }
+                        return const Divider(height: 1);
+                      },
+                      itemBuilder: (ctx, i) {
+                        if (i == displayItems.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.history),
+                              label: const Text('Загрузить еще 100 из архива'),
+                              onPressed: _isLoading ? null : _loadOlder,
+                            ),
+                          );
+                        }
+                        final item = displayItems[i];
+                        if (item is _SenderHeader) return _buildGroupHeader(item);
+                        return _buildEmailTile(item as CleanEmail, isTrash);
+                      },
+                    ),
                   ),
           ),
         ],
@@ -624,6 +647,14 @@ class _InboxScreenState extends State<InboxScreen> {
               onTap: () {
                 Navigator.pop(context);
                 _openRulesEditor();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.contact_page_outlined),
+              title: Text('Адресная книга (${_contacts.length})'),
+              onTap: () {
+                Navigator.pop(context);
+                _openContacts();
               },
             ),
             ListTile(
@@ -1008,6 +1039,7 @@ class _InboxScreenState extends State<InboxScreen> {
           email: email,
           accountConfig: accCfg,
           onDelete: () => _moveToTrash(email),
+          onAddContact: _addContact,
         ))).then((_) => StorageService.saveEmails(_allEmails));
       },
     );
