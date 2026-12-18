@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 
-
 class MailAccountConfig {
   final String email;
   final String password;
@@ -259,7 +258,7 @@ class MailService {
       return false;
     }
   }
-    static Future<bool> sendEmail(
+  static Future<bool> sendEmail(
     MailAccountConfig cfg, {
     required String to,
     required String subject,
@@ -286,10 +285,11 @@ class MailService {
             await builder.addFile(
               file,
               MediaType.guessFromFileName(file.path),
-              disposition: ContentDisposition.from(ContentDispositionType.attachment),
+              disposition: ContentDispositionHeader.from(ContentDisposition.attachment),
             );
           }
         }
+      }
 
       builder
         ..from = [MailAddress('', cfg.email)]
@@ -304,6 +304,7 @@ class MailService {
       return false;
     }
   }
+
   static Future<String?> downloadAttachment(
     MailAccountConfig cfg,
     String uid,
@@ -326,7 +327,7 @@ class MailService {
       final msg = fetchRes.messages.first;
       final parts = msg.findContentInfo().where((info) {
         final hasName = (info.fileName ?? '').trim().isNotEmpty;
-        final isAttachment = info.contentDisposition?.disposition == ContentDispositionType.attachment;
+        final isAttachment = info.contentDisposition?.disposition == ContentDisposition.attachment;
         return hasName || isAttachment;
       }).toList();
 
