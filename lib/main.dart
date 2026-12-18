@@ -57,6 +57,10 @@ class _InboxScreenState extends State<InboxScreen> {
   final Set<String> _expandedSenders = {};
   List<String> _senderOrder = [];
   List<MailContact> _contacts = [];
+  List<MailContact> _historyContacts = [];
+  void _rebuildHistoryContacts() {
+    _historyContacts = extractCleanHistoryContacts(_allEmails, _contacts);
+  }
   bool _showComposeFab = true;
 
   List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
@@ -115,6 +119,7 @@ class _InboxScreenState extends State<InboxScreen> {
       _menuTree = tree;
       _allEmails = cachedEmails;
       _contacts = savedContacts;
+      _rebuildHistoryContacts();
     });
     if (_accounts.isNotEmpty) _syncAll();
   }
@@ -138,7 +143,7 @@ class _InboxScreenState extends State<InboxScreen> {
       MaterialPageRoute(
         builder: (_) => ContactsScreen(
           contacts: _contacts,
-          onChanged: () => setState(() {}),
+          onChanged: () => setState(() => _rebuildHistoryContacts()),
         ),
       ),
     );
@@ -147,7 +152,10 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<bool> _addContact(MailContact contact) async {
     final exists = _contacts.any((c) => c.email.trim().toLowerCase() == contact.email.trim().toLowerCase());
     if (exists) return false;
-    setState(() => _contacts.add(contact));
+    setState(() {
+      _contacts.add(contact);
+      _rebuildHistoryContacts();
+    });
     await StorageService.saveContacts(_contacts);
     return true;
   }
@@ -156,14 +164,13 @@ class _InboxScreenState extends State<InboxScreen> {
       _openAccounts();
       return;
     }
-    final history = extractCleanHistoryContacts(_allEmails, _contacts);
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ComposeScreen(
           accounts: _accounts,
           savedContacts: _contacts,
-          historyContacts: history,
+          historyContacts: _historyContacts,
         ),
       ),
     );
@@ -228,6 +235,7 @@ class _InboxScreenState extends State<InboxScreen> {
       if (changed) {
         _allEmails.sort((a, b) => b.date.compareTo(a.date));
         _senderOrder.clear();
+        _rebuildHistoryContacts();
         setState(() {});
         await StorageService.saveDeletedUids(_deletedUids);
         await StorageService.saveEmails(_allEmails);
@@ -270,6 +278,7 @@ class _InboxScreenState extends State<InboxScreen> {
         setState(() {
           _allEmails.addAll(older);
           _allEmails.sort((a, b) => b.date.compareTo(a.date));
+          _rebuildHistoryContacts();
         });
         await StorageService.saveDeletedUids(_deletedUids);
         await StorageService.saveEmails(_allEmails);
