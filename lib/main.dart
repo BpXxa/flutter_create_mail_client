@@ -1055,7 +1055,7 @@ class _InboxScreenState extends State<InboxScreen> {
               Navigator.pop(context);
               _showFolderActions(index);
             },
-
+    );
   }
 
   Widget _buildGroupHeader(_SenderHeader header) {
