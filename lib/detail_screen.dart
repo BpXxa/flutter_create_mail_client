@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/gestures.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 
 class EmailDetailScreen extends StatefulWidget {
   final CleanEmail email;
@@ -178,23 +180,68 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
             ),
             if (email.attachments.isNotEmpty) ...[
               const Divider(),
-              const Text('Вложения (нажмите, чтобы открыть):', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text('Вложения (нажмите для открытия или сохранения):', style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
-                children: email.attachments.map((f) => ActionChip(
-                  avatar: const Icon(Icons.download, size: 18),
-                  label: Text(f),
-                  onPressed: () async {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Скачивание $f...')));
-                    final path = await MailService.downloadAttachment(accountConfig, email.uid, f);
-                    if (path != null) {
-                      await OpenFilex.open(path);
-                    } else if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось скачать файл')));
-                    }
-                  },
-                )).toList(),
+                runSpacing: 6,
+                children: List.generate(email.attachments.length, (idx) {
+                  final f = email.attachments[idx];
+                  return InputChip(
+                    avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
+                    label: Text(f),
+                    deleteIcon: const Icon(Icons.save_alt, size: 18),
+                    deleteButtonTooltipMessage: 'Сохранить на устройство',
+                    onPressed: () async {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Открытие $f...'), duration: const Duration(seconds: 1)),
+                      );
+                      final path = await MailService.downloadAttachment(
+                        accountConfig,
+                        email.uid,
+                        f,
+                        attachmentIndex: idx,
+                      );
+                      if (path != null) {
+                        await OpenFilex.open(path);
+                      } else if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Не удалось получить файл')),
+                        );
+                      }
+                    },
+                    onDeleted: () async {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Подготовка $f...'), duration: const Duration(seconds: 1)),
+                      );
+                      final path = await MailService.downloadAttachment(
+                        accountConfig,
+                        email.uid,
+                        f,
+                        attachmentIndex: idx,
+                      );
+                      if (path == null) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Не удалось получить файл')),
+                          );
+                        }
+                        return;
+                      }
+                      final bytes = await File(path).readAsBytes();
+                      final savedPath = await FilePicker.platform.saveFile(
+                        dialogTitle: 'Сохранить вложение',
+                        fileName: f,
+                        bytes: bytes,
+                      );
+                      if (savedPath != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Файл сохранён на устройство')),
+                        );
+                      }
+                    },
+                  );
+                }),
               ),
             ],
           ],
