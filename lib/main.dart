@@ -897,9 +897,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
     final cs = Theme.of(context).colorScheme;
     final isUnread = !email.isRead;
-    final showAccountStripe = _accounts.length > 1 && accCfg != null;
 
-    Widget tile = ListTile(
+    final tile = ListTile(
       tileColor: isUnread ? cs.primaryContainer.withOpacity(0.18) : null,
       title: Row(
         children: [
@@ -919,7 +918,14 @@ class _InboxScreenState extends State<InboxScreen> {
           ),
           if (email.attachments.isNotEmpty)
             const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.attach_file, size: 15)),
-          Text(email.account.split('@').first, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          Text(
+            email.account.split('@').first,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: accCfg != null ? Color(accCfg.colorValue).withOpacity(0.9) : Colors.grey,
+            ),
+          ),
           const SizedBox(width: 6),
           Text(
             _formatShortDate(email.date),
@@ -962,18 +968,6 @@ class _InboxScreenState extends State<InboxScreen> {
         ))).then((_) => StorageService.saveEmails(_allEmails));
       },
     );
-
-    if (showAccountStripe) {
-      tile = IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: Color(accCfg.colorValue)),
-            Expanded(child: tile),
-          ],
-        ),
-      );
-    }
 
     if (isTrash) return tile;
 
