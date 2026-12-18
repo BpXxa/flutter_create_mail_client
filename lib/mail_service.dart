@@ -10,14 +10,17 @@ class MailAccountConfig {
   final String password;
   final String imapHost;
   final String smtpHost;
+  final int colorValue;
 
   MailAccountConfig({
     required this.email,
     required this.password,
     required this.imapHost,
     required this.smtpHost,
+    this.colorValue = 0xFF38BDF8,
   });
 }
+
 
 class MailService {
   // 1. Быстро качаем ТОЛЬКО заголовки и список вложений (без текстов и файлов)
