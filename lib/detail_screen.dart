@@ -10,12 +10,14 @@ class EmailDetailScreen extends StatefulWidget {
   final CleanEmail email;
   final MailAccountConfig accountConfig;
   final VoidCallback onDelete;
+  final Future<bool> Function(MailContact contact)? onAddContact;
 
   const EmailDetailScreen({
     super.key,
     required this.email,
     required this.accountConfig,
     required this.onDelete,
+    this.onAddContact,
   });
 
   @override
@@ -120,6 +122,25 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
               });
             },
           ),
+                    if (widget.onAddContact != null)
+            IconButton(
+              icon: const Icon(Icons.contact_page_outlined),
+              tooltip: 'Сохранить в адресную книгу',
+              onPressed: () async {
+                final cleanName = email.senderName.trim() == email.senderEmail.trim() ? '' : email.senderName.trim();
+                final added = await widget.onAddContact!(
+                  MailContact(name: cleanName, email: email.senderEmail.trim()),
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(added ? 'Контакт сохранён' : 'Уже есть в адресной книге'),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                }
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.reply),
             tooltip: 'Ответить',
