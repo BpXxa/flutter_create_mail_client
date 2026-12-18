@@ -988,3 +988,4 @@ class _InboxScreenState extends State<InboxScreen> {
       child: tile,
     );
   }
+}
