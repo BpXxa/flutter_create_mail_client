@@ -283,10 +283,13 @@ class MailService {
           ..addTextPlain(body);
         for (final file in attachments) {
           if (await file.exists()) {
-            await builder.addFile(file, MediaType.guessFromFileName(file.path));
+            await builder.addFile(
+              file,
+              MediaType.guessFromFileName(file.path),
+              disposition: ContentDisposition.from(ContentDispositionType.attachment),
+            );
           }
         }
-      }
 
       builder
         ..from = [MailAddress('', cfg.email)]
@@ -301,7 +304,12 @@ class MailService {
       return false;
     }
   }
-    static Future<String?> downloadAttachment(MailAccountConfig cfg, String uid, String fileName) async {
+  static Future<String?> downloadAttachment(
+    MailAccountConfig cfg,
+    String uid,
+    String fileName, {
+    int? attachmentIndex,
+  }) async {
     final client = ImapClient(isLogEnabled: false);
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
@@ -310,21 +318,41 @@ class MailService {
 
       final seq = MessageSequence.fromId(int.parse(uid));
       final fetchRes = await client.uidFetchMessages(seq, 'BODY.PEEK[]');
-      if (fetchRes.messages.isEmpty) return null;
+      if (fetchRes.messages.isEmpty) {
+        await client.logout();
+        return null;
+      }
 
       final msg = fetchRes.messages.first;
-      final parts = msg.findContentInfo(disposition: ContentDisposition.attachment);
+      final parts = msg.findContentInfo().where((info) {
+        final hasName = (info.fileName ?? '').trim().isNotEmpty;
+        final isAttachment = info.contentDisposition?.disposition == ContentDispositionType.attachment;
+        return hasName || isAttachment;
+      }).toList();
+
+      ContentInfo? target;
       for (final info in parts) {
-        if ((info.fileName ?? 'file') == fileName) {
-          final part = msg.getPart(info.fetchId);
-          final bytes = part?.decodeContentBinary();
-          if (bytes != null) {
-            final dir = await getTemporaryDirectory();
-            final file = File('${dir.path}/$fileName');
-            await file.writeAsBytes(bytes);
-            await client.logout();
-            return file.path;
-          }
+        if ((info.fileName ?? 'file').trim() == fileName.trim()) {
+          target = info;
+          break;
+        }
+      }
+      if (target == null && attachmentIndex != null && attachmentIndex >= 0 && attachmentIndex < parts.length) {
+        target = parts[attachmentIndex];
+      }
+      if (target == null && parts.length == 1) {
+        target = parts.first;
+      }
+
+      if (target != null) {
+        final bytes = msg.getPart(target.fetchId)?.decodeContentBinary();
+        if (bytes != null) {
+          final dir = await getTemporaryDirectory();
+          final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+          final file = File('${dir.path}/$safeName');
+          await file.writeAsBytes(bytes);
+          await client.logout();
+          return file.path;
         }
       }
       await client.logout();
@@ -333,6 +361,4 @@ class MailService {
     }
     return null;
   }
-
 }
-
