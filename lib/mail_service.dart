@@ -234,6 +234,25 @@ class MailService {
       print('Ошибка флага IMAP: $e');
     }
   }
+  static Future<void> setFlagsBatch(MailAccountConfig cfg, List<String> uids, String flag) async {
+    if (uids.isEmpty) return;
+    final client = ImapClient(isLogEnabled: false);
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      await client.selectInbox();
+
+      final parsed = uids.map((u) => int.tryParse(u)).whereType<int>().toList();
+      if (parsed.isNotEmpty) {
+        final seq = MessageSequence.fromIds(parsed);
+        await client.uidStore(seq, [flag], action: StoreAction.add);
+      }
+      await client.logout();
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      print('Ошибка пакетного флага IMAP: $e');
+    }
+  }
 
   static Future<bool> sendReply(MailAccountConfig cfg, String to, String subject, String body) async {
     final client = SmtpClient('clean_mail_client', isLogEnabled: false);
