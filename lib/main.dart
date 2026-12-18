@@ -447,6 +447,7 @@ class _InboxScreenState extends State<InboxScreen> {
     if (_selectedFolderIdx >= _folders.length) _selectedFolderIdx = 0;
     final currentFolder = _folders[_selectedFolderIdx];
     final isTrash = currentFolder.id == 'trash';
+    final isInbox = currentFolder.id == 'all';
     final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder);
     final displayItems = _buildDisplayItems(visibleEmails);
 
