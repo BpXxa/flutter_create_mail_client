@@ -897,8 +897,9 @@ class _InboxScreenState extends State<InboxScreen> {
     final accCfg = _accounts.where((a) => a.email == email.account).firstOrNull;
     final cs = Theme.of(context).colorScheme;
     final isUnread = !email.isRead;
+    final showAccountStripe = _accounts.length > 1 && accCfg != null;
 
-    final tile = ListTile(
+    Widget tile = ListTile(
       tileColor: isUnread ? cs.primaryContainer.withOpacity(0.18) : null,
       title: Row(
         children: [
@@ -962,6 +963,18 @@ class _InboxScreenState extends State<InboxScreen> {
       },
     );
 
+    if (showAccountStripe) {
+      tile = IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: Color(accCfg.colorValue)),
+            Expanded(child: tile),
+          ],
+        ),
+      );
+    }
+
     if (isTrash) return tile;
 
     return Dismissible(
@@ -975,4 +988,3 @@ class _InboxScreenState extends State<InboxScreen> {
       child: tile,
     );
   }
-}
