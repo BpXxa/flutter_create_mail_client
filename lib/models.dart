@@ -161,3 +161,23 @@ class MenuNode {
         childIds: List<String>.from(j['children'] ?? []),
       );
 }
+const List<int> kAccountColors = [
+  0xFF38BDF8, // Небесно-голубой
+  0xFF34D399, // Изумрудный
+  0xFFA78BFA, // Лавандовый
+  0xFFFB7185, // Кораллово-розовый
+  0xFF2DD4BF, // Бирюзовый
+  0xFF818CF8, // Индиго
+  0xFFA3E635, // Лаймовый
+  0xFFE879F9, // Фуксия
+  0xFF4ADE80, // Мятно-зелёный
+  0xFFFB923C, // Персиково-оранжевый
+];
+
+int pickDefaultAccountColor(Iterable<int?> usedColors) {
+  final usedSet = usedColors.whereType<int>().toSet();
+  for (final c in kAccountColors) {
+    if (!usedSet.contains(c)) return c;
+  }
+  return kAccountColors[usedSet.length % kAccountColors.length];
+}
