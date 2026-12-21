@@ -223,3 +223,42 @@ List<MailContact> extractCleanHistoryContacts(
   }
   return historyMap.values.toList();
 }
+class MailDraft {
+  final String id;
+  final String accountEmail;
+  final String to;
+  final String subject;
+  final String body;
+  final List<String> attachmentPaths;
+  final DateTime updatedAt;
+
+  MailDraft({
+    required this.id,
+    required this.accountEmail,
+    this.to = '',
+    this.subject = '',
+    this.body = '',
+    this.attachmentPaths = const [],
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'acc': accountEmail,
+        'to': to,
+        'subj': subject,
+        'body': body,
+        'atts': attachmentPaths,
+        'updated': updatedAt.toIso8601String(),
+      };
+
+  factory MailDraft.fromJson(Map<String, dynamic> j) => MailDraft(
+        id: j['id'],
+        accountEmail: j['acc'] ?? '',
+        to: j['to'] ?? '',
+        subject: j['subj'] ?? '',
+        body: j['body'] ?? '',
+        attachmentPaths: List<String>.from(j['atts'] ?? []),
+        updatedAt: DateTime.tryParse(j['updated'] ?? '') ?? DateTime.now(),
+      );
+}
