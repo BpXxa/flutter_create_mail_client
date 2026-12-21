@@ -7,12 +7,20 @@ import 'package:open_filex/open_filex.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'compose_screen.dart';
+
 
 class EmailDetailScreen extends StatefulWidget {
   final CleanEmail email;
   final MailAccountConfig accountConfig;
   final VoidCallback onDelete;
   final Future<bool> Function(MailContact contact)? onAddContact;
+  final List<MailAccountConfig> accounts;
+  final List<MailContact> savedContacts;
+  final List<MailContact> historyContacts;
+  final Future<void> Function(MailDraft draft)? onSaveDraft;
+  final Future<void> Function(String draftId)? onDeleteDraft;
 
   const EmailDetailScreen({
     super.key,
@@ -20,6 +28,11 @@ class EmailDetailScreen extends StatefulWidget {
     required this.accountConfig,
     required this.onDelete,
     this.onAddContact,
+    this.accounts = const [],
+    this.savedContacts = const [],
+    this.historyContacts = const [],
+    this.onSaveDraft,
+    this.onDeleteDraft,
   });
 
   @override
@@ -143,11 +156,16 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 }
               },
             ),
-          IconButton(
-            icon: const Icon(Icons.reply),
-            tooltip: 'Ответить',
-            onPressed: () => _showReplyDialog(context),
-          ),
+            IconButton(
+              icon: const Icon(Icons.reply),
+              tooltip: 'Ответить',
+              onPressed: () => _openComposeReplyOrForward(isForward: false),
+            ),
+            IconButton(
+              icon: const Icon(Icons.forward),
+              tooltip: 'Переслать',
+              onPressed: () => _openComposeReplyOrForward(isForward: true),
+            ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Удалить на сервере',
@@ -250,41 +268,49 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     );
   }
 
-  void _showReplyDialog(BuildContext context) {
+  Future<void> _openComposeReplyOrForward({required bool isForward}) async {
     final email = widget.email;
-    final accountConfig = widget.accountConfig;
-    final ctrl = TextEditingController(
-      text: '\n\n--- Исходное сообщение от ${email.senderName} ---\n${email.cleanBody}',
-    );
-    ctrl.selection = const TextSelection.collapsed(offset: 0);
+    final accs = widget.accounts.isNotEmpty ? widget.accounts : [widget.accountConfig];
+    final List<String> attachmentPaths = [];
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Ответ: ${email.senderEmail}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            TextField(controller: ctrl, maxLines: 8, autofocus: true, decoration: const InputDecoration(border: OutlineInputBorder())),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                icon: const Icon(Icons.send),
-                label: const Text('Отправить'),
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  final ok = await MailService.sendReply(accountConfig, email.senderEmail, email.subject, ctrl.text);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'Отправлено!' : 'Ошибка отправки')));
-                  }
-                },
-              ),
-            ),
-          ],
+    if (isForward && email.attachments.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Подготовка вложений...'), duration: Duration(seconds: 1)),
+      );
+      for (int i = 0; i < email.attachments.length; i++) {
+        final path = await MailService.downloadAttachment(
+          widget.accountConfig,
+          email.uid,
+          email.attachments[i],
+          attachmentIndex: i,
+        );
+        if (path != null) attachmentPaths.add(path);
+      }
+      if (!mounted) return;
+    }
+
+    final prefix = isForward ? 'Fwd:' : 'Re:';
+    final subj = email.subject.toLowerCase().startsWith(prefix.toLowerCase())
+        ? email.subject
+        : '$prefix ${email.subject}';
+    final headerLine = isForward
+        ? '--- Пересылаемое сообщение от ${email.senderName} <${email.senderEmail}> ---'
+        : '--- Исходное сообщение от ${email.senderName} ---';
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ComposeScreen(
+          accounts: accs,
+          savedContacts: widget.savedContacts,
+          historyContacts: widget.historyContacts,
+          initialAccount: widget.accountConfig,
+          initialTo: isForward ? '' : email.senderEmail,
+          initialSubject: subj,
+          initialBody: '\n\n$headerLine\n${email.cleanBody}',
+          initialAttachments: attachmentPaths,
+          onSaveDraft: widget.onSaveDraft,
+          onDeleteDraft: widget.onDeleteDraft,
         ),
       ),
     );

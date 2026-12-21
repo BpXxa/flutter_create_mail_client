@@ -11,6 +11,7 @@ import 'menu_editor_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'compose_screen.dart';
 import 'contacts_screen.dart';
+import 'drafts_screen.dart';
 
 void main() => runApp(const CleanMailApp());
 
@@ -63,6 +64,40 @@ class _InboxScreenState extends State<InboxScreen> {
   }
   bool _showComposeFab = true;
 
+  List<MailDraft> _drafts = [];
+
+  Future<void> _saveDraft(MailDraft draft) async {
+    setState(() {
+      final idx = _drafts.indexWhere((d) => d.id == draft.id);
+      if (idx != -1) {
+        _drafts[idx] = draft;
+      } else {
+        _drafts.insert(0, draft);
+      }
+    });
+    await StorageService.saveDrafts(_drafts);
+  }
+
+  Future<void> _deleteDraft(String draftId) async {
+    setState(() => _drafts.removeWhere((d) => d.id == draftId));
+    await StorageService.saveDrafts(_drafts);
+  }
+
+  void _openDrafts() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DraftsScreen(
+          drafts: _drafts,
+          accounts: _accounts,
+          savedContacts: _contacts,
+          historyContacts: _historyContacts,
+          onSaveDraft: _saveDraft,
+          onDeleteDraft: _deleteDraft,
+        ),
+      ),
+    );
+  }
   List<dynamic> _buildDisplayItems(List<CleanEmail> emails) {
     final sorted = List<CleanEmail>.from(emails)..sort((a, b) => b.date.compareTo(a.date));
     if (!_groupBySender) return sorted;
@@ -128,6 +163,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final tree = await StorageService.loadMenuTree();
     final cachedEmails = await StorageService.loadEmails();
     final savedContacts = await StorageService.loadContacts();
+    final savedDrafts = await StorageService.loadDrafts();
 
     for (final m in cachedEmails) {
       if (dels.contains('${m.account}_${m.uid}')) m.folderId = 'trash';
@@ -145,6 +181,7 @@ class _InboxScreenState extends State<InboxScreen> {
       _menuTree = tree;
       _allEmails = cachedEmails;
       _contacts = savedContacts;
+      _drafts = savedDrafts;
       _rebuildHistoryContacts();
     });
     if (_accounts.isNotEmpty) _syncAll();
@@ -162,7 +199,7 @@ class _InboxScreenState extends State<InboxScreen> {
       ),
     ));
   }
-  
+
   void _openContacts() {
     Navigator.push(
       context,
@@ -197,6 +234,7 @@ class _InboxScreenState extends State<InboxScreen> {
           accounts: _accounts,
           savedContacts: _contacts,
           historyContacts: _historyContacts,
+          onSaveDraft: _saveDraft,
         ),
       ),
     );
@@ -810,6 +848,14 @@ class _InboxScreenState extends State<InboxScreen> {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.drafts_outlined),
+              title: Text('Черновики (${_drafts.length})'),
+              onTap: () {
+                Navigator.pop(context);
+                _openDrafts();
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.contact_page_outlined),
               title: Text('Адресная книга (${_contacts.length})'),
               onTap: () {
@@ -1200,6 +1246,11 @@ class _InboxScreenState extends State<InboxScreen> {
           accountConfig: accCfg,
           onDelete: () => _moveToTrash(email),
           onAddContact: _addContact,
+          accounts: _accounts,
+          savedContacts: _contacts,
+          historyContacts: _historyContacts,
+          onSaveDraft: _saveDraft,
+          onDeleteDraft: _deleteDraft,
         ))).then((_) => StorageService.saveEmails(_allEmails));
       },
     );

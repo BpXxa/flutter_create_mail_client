@@ -8,12 +8,28 @@ class ComposeScreen extends StatefulWidget {
   final List<MailAccountConfig> accounts;
   final List<MailContact> savedContacts;
   final List<MailContact> historyContacts;
+  final MailAccountConfig? initialAccount;
+  final String? initialTo;
+  final String? initialSubject;
+  final String? initialBody;
+  final List<String> initialAttachments;
+  final MailDraft? existingDraft;
+  final Future<void> Function(MailDraft draft)? onSaveDraft;
+  final Future<void> Function(String draftId)? onDeleteDraft;
 
   const ComposeScreen({
     super.key,
     required this.accounts,
     required this.savedContacts,
     required this.historyContacts,
+    this.initialAccount,
+    this.initialTo,
+    this.initialSubject,
+    this.initialBody,
+    this.initialAttachments = const [],
+    this.existingDraft,
+    this.onSaveDraft,
+    this.onDeleteDraft,
   });
 
   @override
@@ -23,15 +39,34 @@ class ComposeScreen extends StatefulWidget {
 class _ComposeScreenState extends State<ComposeScreen> {
   late MailAccountConfig _selectedAccount;
   TextEditingController? _toFieldCtrl;
-  final _subjCtrl = TextEditingController();
-  final _bodyCtrl = TextEditingController();
+  late final TextEditingController _subjCtrl;
+  late final TextEditingController _bodyCtrl;
   final List<File> _attachments = [];
   bool _isSending = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedAccount = widget.accounts.first;
+    final draft = widget.existingDraft;
+    if (draft != null) {
+      _selectedAccount = widget.accounts.where((a) => a.email == draft.accountEmail).firstOrNull ??
+          widget.initialAccount ??
+          widget.accounts.first;
+      _subjCtrl = TextEditingController(text: draft.subject);
+      _bodyCtrl = TextEditingController(text: draft.body);
+      for (final p in draft.attachmentPaths) {
+        final f = File(p);
+        if (f.existsSync()) _attachments.add(f);
+      }
+    } else {
+      _selectedAccount = widget.initialAccount ?? widget.accounts.first;
+      _subjCtrl = TextEditingController(text: widget.initialSubject ?? '');
+      _bodyCtrl = TextEditingController(text: widget.initialBody ?? '');
+      for (final p in widget.initialAttachments) {
+        final f = File(p);
+        if (f.existsSync()) _attachments.add(f);
+      }
+    }
   }
 
   Future<void> _pickFiles() async {
@@ -42,6 +77,23 @@ class _ComposeScreenState extends State<ComposeScreen> {
         if (f.path != null) _attachments.add(File(f.path!));
       }
     });
+  }
+
+  Future<void> _saveDraft() async {
+    if (widget.onSaveDraft == null) return;
+    final draft = MailDraft(
+      id: widget.existingDraft?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      accountEmail: _selectedAccount.email,
+      to: (_toFieldCtrl?.text ?? '').trim(),
+      subject: _subjCtrl.text.trim(),
+      body: _bodyCtrl.text,
+      attachmentPaths: _attachments.map((f) => f.path).toList(),
+      updatedAt: DateTime.now(),
+    );
+    await widget.onSaveDraft!(draft);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Сохранено в черновики')));
+    Navigator.pop(context);
   }
 
   Future<void> _send() async {
@@ -66,6 +118,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
     if (!mounted) return;
     setState(() => _isSending = false);
     if (ok) {
+      if (widget.existingDraft != null && widget.onDeleteDraft != null) {
+        await widget.onDeleteDraft!(widget.existingDraft!.id);
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Письмо отправлено')));
       Navigator.pop(context);
     } else {
@@ -79,8 +135,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Новое письмо'),
+        title: Text(widget.existingDraft != null ? 'Черновик' : 'Новое письмо'),
         actions: [
+          if (widget.onSaveDraft != null)
+            IconButton(
+              icon: const Icon(Icons.drafts_outlined),
+              tooltip: 'Сохранить в черновики',
+              onPressed: _isSending ? null : _saveDraft,
+            ),
           IconButton(
             icon: const Icon(Icons.attach_file),
             tooltip: 'Прикрепить файл',
@@ -121,6 +183,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 ),
                 const SizedBox(height: 12),
                 Autocomplete<MailContact>(
+                  initialValue: TextEditingValue(
+                    text: widget.existingDraft?.to ?? widget.initialTo ?? '',
+                  ),
                   displayStringForOption: (c) => c.email,
                   optionsBuilder: (textEditingValue) {
                     final q = textEditingValue.text.trim().toLowerCase();
