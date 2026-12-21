@@ -63,7 +63,22 @@ class _InboxScreenState extends State<InboxScreen> {
     _historyContacts = extractCleanHistoryContacts(_allEmails, _contacts);
   }
   bool _showComposeFab = true;
+  bool _isSearching = false;
+  bool _searchEverywhere = false;
+  final TextEditingController _searchCtrl = TextEditingController();
 
+  List<CleanEmail> _applySearchFilter(List<CleanEmail> source) {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    if (!_isSearching || q.isEmpty) return source;
+    return source.where((m) {
+      if (m.senderName.toLowerCase().contains(q)) return true;
+      if (m.senderEmail.toLowerCase().contains(q)) return true;
+      if (m.subject.toLowerCase().contains(q)) return true;
+      if (m.cleanBody.isNotEmpty && m.cleanBody.toLowerCase().contains(q)) return true;
+      if (m.attachments.any((f) => f.toLowerCase().contains(q))) return true;
+      return false;
+    }).toList();
+  }
   List<MailDraft> _drafts = [];
 
   Future<void> _saveDraft(MailDraft draft) async {
@@ -133,6 +148,11 @@ class _InboxScreenState extends State<InboxScreen> {
   void initState() {
     super.initState();
     _initData();
+  }
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
     bool _applyFolderTtl(List<CleanEmail> emails, List<VirtualFolder> folders) {
     final now = DateTime.now();
@@ -636,25 +656,58 @@ class _InboxScreenState extends State<InboxScreen> {
     final currentFolder = _folders[_selectedFolderIdx];
     final isTrash = currentFolder.id == 'trash';
     final isInbox = currentFolder.id == 'all';
-    final visibleEmails = RuleEngine.filterEmails(_allEmails, currentFolder);
+    final baseEmails = (_isSearching && _searchEverywhere)
+        ? _allEmails.where((e) => e.folderId != 'trash').toList()
+        : RuleEngine.filterEmails(_allEmails, currentFolder);
+    final visibleEmails = _applySearchFilter(baseEmails);
     final displayItems = _buildDisplayItems(visibleEmails);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(currentFolder.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: _isSearching
+            ? TextField(
+                controller: _searchCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Поиск по письмам...',
+                  border: InputBorder.none,
+                ),
+                onChanged: (_) => setState(() {}),
+              )
+            : Text(currentFolder.name, style: const TextStyle(fontWeight: FontWeight.bold)),
         actions: [
-          IconButton(
-            icon: Icon(_groupBySender ? Icons.sort : Icons.people_alt_outlined),
-            tooltip: _groupBySender ? 'Сортировать по дате' : 'Группировать по отправителю',
-            onPressed: () => setState(() {
-              _groupBySender = !_groupBySender;
-              _senderOrder.clear();
-              _expandedSenders.clear();
-            }),
-          ),
-          if (isTrash && visibleEmails.isNotEmpty)
-            IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Очистить корзину', onPressed: _emptyTrash),
-          IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
+          if (_isSearching) ...[
+            TextButton(
+              onPressed: () => setState(() => _searchEverywhere = !_searchEverywhere),
+              child: Text(_searchEverywhere ? 'Везде' : 'В папке'),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: 'Закрыть поиск',
+              onPressed: () => setState(() {
+                _searchCtrl.clear();
+                _isSearching = false;
+              }),
+            ),
+          ] else ...[
+            IconButton(
+              icon: const Icon(Icons.search),
+              tooltip: 'Поиск',
+              onPressed: () => setState(() => _isSearching = true),
+            ),
+            IconButton(
+              icon: Icon(_groupBySender ? Icons.sort : Icons.people_alt_outlined),
+              tooltip: _groupBySender ? 'Сортировать по дате' : 'Группировать по отправителю',
+              onPressed: () => setState(() {
+                _groupBySender = !_groupBySender;
+                _senderOrder.clear();
+                _expandedSenders.clear();
+              }),
+            ),
+            if (isTrash && visibleEmails.isNotEmpty)
+              IconButton(icon: const Icon(Icons.delete_forever), tooltip: 'Очистить корзину', onPressed: _emptyTrash),
+            IconButton(icon: const Icon(Icons.sync), tooltip: 'Обновить', onPressed: _syncAll),
+          ],
         ],
       ),
       drawer: _buildDrawer(),
@@ -687,7 +740,7 @@ class _InboxScreenState extends State<InboxScreen> {
                       return false;
                     },
                     child: ListView.separated(
-                         itemCount: displayItems.length + (isInbox ? 1 : 0),
+                      itemCount: displayItems.length + (isInbox && !_isSearching ? 1 : 0),
                       separatorBuilder: (_, idx) {
                         if (idx < displayItems.length && displayItems[idx] is _SenderHeader) {
                           final header = displayItems[idx] as _SenderHeader;
@@ -1092,7 +1145,11 @@ class _InboxScreenState extends State<InboxScreen> {
         ),
       ),
       onTap: () {
-        setState(() => _selectedFolderIdx = index);
+        setState(() {
+          _selectedFolderIdx = index;
+          _isSearching = false;
+          _searchCtrl.clear();
+        });
         Navigator.pop(context);
       },
       onLongPress: (f.id == 'trash' || !f.hideFromInbox)
