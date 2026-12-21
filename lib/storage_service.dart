@@ -186,4 +186,30 @@ class StorageService {
       return [];
     }
   }
+    static Future<File> _getDraftsFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/drafts.json');
+  }
+
+  static Future<void> saveDrafts(List<MailDraft> drafts) async {
+    try {
+      final file = await _getDraftsFile();
+      final jsonStr = jsonEncode(drafts.map((d) => d.toJson()).toList());
+      await file.writeAsString(jsonStr);
+    } catch (e) {
+      print('Ошибка записи черновиков: $e');
+    }
+  }
+
+  static Future<List<MailDraft>> loadDrafts() async {
+    try {
+      final file = await _getDraftsFile();
+      if (!await file.exists()) return [];
+      final List<dynamic> list = jsonDecode(await file.readAsString());
+      return list.map((j) => MailDraft.fromJson(j)).toList();
+    } catch (e) {
+      print('Ошибка чтения черновиков: $e');
+      return [];
+    }
+  }
 }
