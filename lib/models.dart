@@ -188,14 +188,24 @@ int pickDefaultAccountColor(Iterable<int?> usedColors) {
 class MailContact {
   final String name;
   final String email;
+  final bool notify;
 
-  MailContact({required this.name, required this.email});
+  MailContact({
+    required this.name,
+    required this.email,
+    this.notify = false,
+  });
 
-  Map<String, dynamic> toJson() => {'name': name, 'email': email};
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'email': email,
+        'notify': notify,
+      };
 
   factory MailContact.fromJson(Map<String, dynamic> j) => MailContact(
         name: j['name'] ?? '',
         email: j['email'] ?? '',
+        notify: j['notify'] ?? false,
       );
 }
 

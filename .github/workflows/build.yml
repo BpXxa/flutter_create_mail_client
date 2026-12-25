@@ -25,7 +25,7 @@ jobs:
           path: ~/.android/debug.keystore
           key: android-debug-keystore-v1
       - run: sed -i 's/gradlePluginPortal()/mavenCentral()\n        gradlePluginPortal()/' android/settings.gradle.kts
-      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <queries><intent><action android:name="android.intent.action.VIEW" \/><data android:scheme="https" \/><\/intent><\/queries>\n    <application/' android/app/src/main/AndroidManifest.xml
+      - run: sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/>\n    <queries><intent><action android:name="android.intent.action.VIEW" \/><data android:scheme="https" \/><\/intent><\/queries>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: sed -i 's/android:label="flutter_create_mail_client"/android:label="Ravenail"/' android/app/src/main/AndroidManifest.xml
       - name: Cache Gradle packages
         uses: actions/cache@v4

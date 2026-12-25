@@ -12,8 +12,15 @@ import 'package:flutter/rendering.dart';
 import 'compose_screen.dart';
 import 'contacts_screen.dart';
 import 'drafts_screen.dart';
+import 'settings_screen.dart';
+import 'package:workmanager/workmanager.dart';
+import 'background_sync.dart';
 
-void main() => runApp(const CleanMailApp());
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
+  runApp(const CleanMailApp());
+}
 
 class CleanMailApp extends StatelessWidget {
   const CleanMailApp({super.key});
@@ -490,6 +497,14 @@ class _InboxScreenState extends State<InboxScreen> {
                 _markFolderRead(folder);
               },
             ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: const Text('Создать папку'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showNewFolderDialog();
+              },
+            ),
             if (!isInbox) ...[
               ListTile(
                 leading: const Icon(Icons.auto_delete_outlined),
@@ -650,6 +665,23 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
+  void _openSettings() {
+    final rulesCount = _folders.where((f) => f.id != 'all' && f.rules.isNotEmpty).length;
+    final vipCount = _contacts.where((c) => c.notify).length;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          accountsCount: _accounts.length,
+          rulesCount: rulesCount,
+          vipContactsCount: vipCount,
+          onOpenAccounts: _openAccounts,
+          onOpenRules: _openRulesEditor,
+          onOpenMenuTree: _openMenuEditor,
+        ),
+      ),
+    );
+  }
   @override
   Widget build(BuildContext context) {
     if (_selectedFolderIdx >= _folders.length) _selectedFolderIdx = 0;
@@ -876,31 +908,6 @@ class _InboxScreenState extends State<InboxScreen> {
             ),
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('Новая папка'),
-              onTap: () {
-                Navigator.pop(context);
-                _showNewFolderDialog();
-              },
-            ),
-
-            ListTile(
-              leading: const Icon(Icons.account_tree_outlined),
-              title: const Text('Дерево папок'),
-              onTap: () {
-                Navigator.pop(context);
-                _openMenuEditor();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.tune),
-              title: const Text('Редактор правил'),
-              onTap: () {
-                Navigator.pop(context);
-                _openRulesEditor();
-              },
-            ),
-            ListTile(
               leading: const Icon(Icons.drafts_outlined),
               title: Text('Черновики (${_drafts.length})'),
               onTap: () {
@@ -917,11 +924,11 @@ class _InboxScreenState extends State<InboxScreen> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.manage_accounts_outlined),
-              title: Text('Почтовые ящики (${_accounts.length})'),
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Настройки'),
               onTap: () {
                 Navigator.pop(context);
-                _openAccounts();
+                _openSettings();
               },
             ),
           ],

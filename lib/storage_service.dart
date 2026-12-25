@@ -212,4 +212,38 @@ class StorageService {
       return [];
     }
   }
+  static const _notifyEnabledKey = 'vip_notify_enabled';
+static const _notifyIntervalKey = 'vip_notify_interval_min';
+static const _notifiedUidsKey = 'vip_notified_uids';
+
+static Future<bool> loadNotifyEnabled() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getBool(_notifyEnabledKey) ?? false;
+}
+
+static Future<void> saveNotifyEnabled(bool enabled) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool(_notifyEnabledKey, enabled);
+}
+
+static Future<int> loadNotifyInterval() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getInt(_notifyIntervalKey) ?? 30;
+}
+
+static Future<void> saveNotifyInterval(int minutes) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setInt(_notifyIntervalKey, minutes);
+}
+
+static Future<Set<String>> loadNotifiedUids() async {
+  final prefs = await SharedPreferences.getInstance();
+  return (prefs.getStringList(_notifiedUidsKey) ?? []).toSet();
+}
+
+static Future<void> saveNotifiedUids(Set<String> uids) async {
+  final prefs = await SharedPreferences.getInstance();
+  final trimmed = uids.length > 500 ? uids.toList().sublist(uids.length - 500) : uids.toList();
+  await prefs.setStringList(_notifiedUidsKey, trimmed);
+}
 }
