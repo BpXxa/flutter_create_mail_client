@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'models.dart';
+import 'storage_service.dart';
 import 'mail_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/gestures.dart';
@@ -64,16 +65,15 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
       email.rawHtml = res['html'] ?? '';
       email.isBodyLoaded = true;
       await StorageService.saveEmailBody(email);
-      if (mounted) setState(() => _loadingBody = false);
     }
     if (!email.isRead) {
       email.isRead = true;
       email.sliceTags.remove('unread');
       MailService.setFlag(widget.accountConfig, email.uid, r'\Seen');
     }
-    _setupHtmlController();
+    _initWebView();
+    if (mounted) setState(() => _loadingBody = false);
   }
-
   void _initWebView() {
     final html = widget.email.rawHtml.isNotEmpty
         ? widget.email.rawHtml

@@ -35,7 +35,6 @@ class CleanEmail {
         'sName': senderName,
         'sMail': senderEmail,
         'subj': subject,
-        'body': cleanBody,
         'date': date.toIso8601String(),
         'att': attachments,
         'read': isRead,
@@ -253,17 +252,13 @@ class MailDraft {
   });
 
   Map<String, dynamic> toJson() => {
-        'uid': uid,
-        'acc': account,
-        'sName': senderName,
-        'sMail': senderEmail,
+        'id': id,
+        'acc': accountEmail,
+        'to': to,
         'subj': subject,
-        'date': date.toIso8601String(),
-        'att': attachments,
-        'read': isRead,
-        'loaded': isBodyLoaded,
-        'folderId': folderId,
-        'slices': sliceTags.toList(),
+        'body': body,
+        'atts': attachmentPaths,
+        'updated': updatedAt.toIso8601String(),
       };
 
   factory MailDraft.fromJson(Map<String, dynamic> j) => MailDraft(
