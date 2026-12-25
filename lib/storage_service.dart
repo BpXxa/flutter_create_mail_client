@@ -324,5 +324,80 @@ static Future<void> clearCache(List<CleanEmail> emails) async {
     await saveEmails(emails);
   } catch (_) {}
 }
+static Future<String> exportBackupJson() async {
+  final accounts = await loadAccounts();
+  final folders = await loadFolders();
+  final menuTree = await loadMenuTree();
+  final contacts = await loadContacts();
+  final notifyEnabled = await loadNotifyEnabled();
+  final notifyInterval = await loadNotifyInterval();
+
+  final safeAccounts = accounts.map((a) {
+    final j = a.toJson();
+    j['pass'] = '';
+    j['password'] = '';
+    return j;
+  }).toList();
+
+  final payload = {
+    'app': 'Ravenail',
+    'version': 1,
+    'exportedAt': DateTime.now().toIso8601String(),
+    'accounts': safeAccounts,
+    'folders': folders.map((f) => f.toJson()).toList(),
+    'menuTree': menuTree.map((n) => n.toJson()).toList(),
+    'contacts': contacts.map((c) => c.toJson()).toList(),
+    'notifyEnabled': notifyEnabled,
+    'notifyInterval': notifyInterval,
+  };
+  return const JsonEncoder.withIndent('  ').convert(payload);
+}
+
+static Future<bool> importBackupJson(String rawJson) async {
+  try {
+    final Map<String, dynamic> data = jsonDecode(rawJson);
+    if (data['app'] != 'Ravenail') return false;
+
+    if (data['accounts'] is List) {
+      final existing = await loadAccounts();
+      final existingPassMap = {for (final a in existing) a.email.toLowerCase(): a.password};
+      final importedAccounts = (data['accounts'] as List).map((item) {
+        final map = Map<String, dynamic>.from(item);
+        final mail = (map['email'] ?? '').toString().toLowerCase();
+        final savedPass = existingPassMap[mail] ?? '';
+        if ((map['pass'] ?? '').toString().isEmpty) map['pass'] = savedPass;
+        if ((map['password'] ?? '').toString().isEmpty) map['password'] = savedPass;
+        return MailAccountConfig.fromJson(map);
+      }).toList();
+      await saveAccounts(importedAccounts);
+    }
+
+    if (data['folders'] is List) {
+      final folders = (data['folders'] as List).map((j) => VirtualFolder.fromJson(j)).toList();
+      await saveFolders(folders);
+    }
+
+    if (data['menuTree'] is List) {
+      final tree = (data['menuTree'] as List).map((j) => MenuNode.fromJson(j)).toList();
+      await saveMenuTree(tree);
+    }
+
+    if (data['contacts'] is List) {
+      final contacts = (data['contacts'] as List).map((j) => MailContact.fromJson(j)).toList();
+      await saveContacts(contacts);
+    }
+
+    if (data['notifyEnabled'] is bool) {
+      await saveNotifyEnabled(data['notifyEnabled']);
+    }
+    if (data['notifyInterval'] is int) {
+      await saveNotifyInterval(data['notifyInterval']);
+    }
+    return true;
+  } catch (e) {
+    print('Ошибка импорта бэкапа: $e');
+    return false;
+  }
+}
 
 }

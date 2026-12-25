@@ -150,7 +150,6 @@ class _InboxScreenState extends State<InboxScreen> {
     return result;
   }
 
-
   @override
   void initState() {
     super.initState();
@@ -682,6 +681,7 @@ class _InboxScreenState extends State<InboxScreen> {
             await StorageService.clearCache(_allEmails);
             if (mounted) setState(() {});
           },
+          onBackupRestored: _initData,
         ),
       ),
     );

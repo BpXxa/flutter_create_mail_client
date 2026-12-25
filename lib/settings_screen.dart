@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'background_sync.dart';
 import 'storage_service.dart';
+
 
 class SettingsScreen extends StatefulWidget {
   final int accountsCount;
@@ -10,6 +14,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback onOpenRules;
   final VoidCallback onOpenMenuTree;
   final Future<void> Function()? onClearCache;
+  final Future<void> Function()? onBackupRestored;
 
   const SettingsScreen({
     super.key,
@@ -20,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
     required this.onOpenRules,
     required this.onOpenMenuTree,
     this.onClearCache,
+    this.onBackupRestored,
   });
 
   @override
@@ -105,6 +111,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _cacheBytes = bytes);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Кэш очищен')));
   }
+  Future<void> _exportBackup() async {
+  final jsonStr = await StorageService.exportBackupJson();
+  final dateStr = DateTime.now().toIso8601String().substring(0, 10);
+  final savedPath = await FilePicker.platform.saveFile(
+    dialogTitle: 'Сохранить резервную копию настроек',
+    fileName: 'ravenail_backup_$dateStr.json',
+    bytes: utf8.encode(jsonStr),
+  );
+  if (savedPath != null && mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Резервная копия сохранена (без паролей)')),
+    );
+  }
+}
+
+Future<void> _importBackup() async {
+  final res = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['json'],
+  );
+  final path = res?.files.single.path;
+  if (path == null) return;
+
+  final raw = await File(path).readAsString();
+  final ok = await StorageService.importBackupJson(raw);
+  if (!mounted) return;
+  if (!ok) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Неверный формат файла резервной копии')),
+    );
+    return;
+  }
+  await _loadPrefs();
+  await BackgroundSyncService.applySchedule(
+    enabled: _notifyEnabled,
+    intervalMinutes: _intervalMinutes,
+  );
+  if (widget.onBackupRestored != null) {
+    await widget.onBackupRestored!();
+  }
+  if (!mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Настройки восстановлены! Проверьте пароли в Почтовых ящиках.')),
+  );
+  Navigator.pop(context);
+}
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -168,6 +220,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const Divider(height: 1),
             ],
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('Экспорт настроек (бэкап)'),
+              subtitle: const Text('Сохранить папки, правила и контакты в JSON (без паролей)'),
+              onTap: _exportBackup,
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: const Text('Импорт настроек (восстановить)'),
+              subtitle: const Text('Загрузить резервную копию из файла JSON'),
+              onTap: _importBackup,
+            ),
+            const Divider(height: 1),
           ],
         ],
       ),
