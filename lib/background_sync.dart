@@ -29,7 +29,7 @@ void callbackDispatcher() {
 
       final plugin = FlutterLocalNotificationsPlugin();
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      await plugin.initialize(const InitializationSettings(android: androidInit));
+      await plugin.initialize(settings: const InitializationSettings(android: androidInit));
 
       bool updatedNotified = false;
       int notifId = DateTime.now().millisecondsSinceEpoch % 100000;
@@ -60,7 +60,12 @@ void callbackDispatcher() {
                 priority: Priority.high,
               ),
             );
-            await plugin.show(notifId++, title, m.subject, details);
+            await plugin.show(
+              id: notifId++,
+              title: title,
+              body: m.subject,
+              notificationDetails: details,
+            );
             notifiedUids.add(key);
             updatedNotified = true;
           }
@@ -88,7 +93,7 @@ class BackgroundSyncService {
   static Future<bool> requestPermission() async {
     final plugin = FlutterLocalNotificationsPlugin();
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    await plugin.initialize(const InitializationSettings(android: androidInit));
+    await plugin.initialize(settings: const InitializationSettings(android: androidInit));
     final androidImpl = plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final granted = await androidImpl?.requestNotificationsPermission();
     return granted ?? true;
