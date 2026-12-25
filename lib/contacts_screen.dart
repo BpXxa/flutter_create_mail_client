@@ -20,48 +20,62 @@ class _ContactsScreenState extends State<ContactsScreen> {
   void _openContactEditor({MailContact? existing, int? index}) {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final emailCtrl = TextEditingController(text: existing?.email ?? '');
+    bool notify = existing?.notify ?? false;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Новый контакт' : 'Редактировать контакт'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Имя (необязательно)'),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Email'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Новый контакт' : 'Редактировать контакт'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Имя (необязательно)'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Уведомлять о письмах'),
+                value: notify,
+                onChanged: (v) => setDialogState(() => notify = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () {
+                final email = emailCtrl.text.trim();
+                if (email.isEmpty || !email.contains('@')) return;
+                final item = MailContact(
+                  name: nameCtrl.text.trim(),
+                  email: email,
+                  notify: notify,
+                );
+                setState(() {
+                  if (index != null) {
+                    widget.contacts[index] = item;
+                  } else {
+                    widget.contacts.add(item);
+                  }
+                });
+                StorageService.saveContacts(widget.contacts);
+                widget.onChanged();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Сохранить'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
-          FilledButton(
-            onPressed: () {
-              final email = emailCtrl.text.trim();
-              if (email.isEmpty || !email.contains('@')) return;
-              final item = MailContact(name: nameCtrl.text.trim(), email: email);
-              setState(() {
-                if (index != null) {
-                  widget.contacts[index] = item;
-                } else {
-                  widget.contacts.add(item);
-                }
-              });
-              StorageService.saveContacts(widget.contacts);
-              widget.onChanged();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Сохранить'),
-          ),
-        ],
       ),
     );
   }
@@ -87,13 +101,36 @@ class _ContactsScreenState extends State<ContactsScreen> {
                   title: Text(hasName ? c.name : c.email),
                   subtitle: hasName ? Text(c.email) : null,
                   onTap: () => _openContactEditor(existing: c, index: i),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    onPressed: () {
-                      setState(() => widget.contacts.removeAt(i));
-                      StorageService.saveContacts(widget.contacts);
-                      widget.onChanged();
-                    },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: Icon(
+                          c.notify ? Icons.notifications_active : Icons.notifications_none,
+                          color: c.notify ? Colors.amber : Colors.grey,
+                        ),
+                        tooltip: c.notify ? 'Уведомления включены' : 'Включить уведомления',
+                        onPressed: () {
+                          setState(() {
+                            widget.contacts[i] = MailContact(
+                              name: c.name,
+                              email: c.email,
+                              notify: !c.notify,
+                            );
+                          });
+                          StorageService.saveContacts(widget.contacts);
+                          widget.onChanged();
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, color: Colors.red),
+                        onPressed: () {
+                          setState(() => widget.contacts.removeAt(i));
+                          StorageService.saveContacts(widget.contacts);
+                          widget.onChanged();
+                        },
+                      ),
+                    ],
                   ),
                 );
               },
