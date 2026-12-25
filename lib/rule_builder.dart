@@ -6,6 +6,7 @@ class RuleBuilderSheet extends StatefulWidget {
   final CleanEmail? sourceEmail;
   final List<VirtualFolder> existingFolders;
   final VirtualFolder? editFolder;
+  final int? editRuleIndex;
 
   const RuleBuilderSheet({
     super.key,
@@ -13,6 +14,7 @@ class RuleBuilderSheet extends StatefulWidget {
     this.sourceEmail,
     this.existingFolders = const [],
     this.editFolder,
+    this.editRuleIndex,
   });
 
   @override
@@ -54,6 +56,26 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
       _nameCtrl = TextEditingController(text: ef.name);
       _hideFromInbox = ef.hideFromInbox;
       _folderRules.addAll(ef.rules);
+
+      final rIdx = widget.editRuleIndex;
+      if (rIdx != null && rIdx >= 0 && rIdx < ef.rules.length) {
+        final rule = ef.rules[rIdx];
+        _ruleMatchAll = rule.matchAll;
+        for (final c in rule.conditions) {
+          if (c.field == FilterField.senderEmail) {
+            _useSender = true;
+            _senderCtrl.text = c.value;
+          } else if (c.field == FilterField.subject) {
+            _useSubject = true;
+            _subjectCtrl.text = c.value;
+          } else if (c.field == FilterField.account) {
+            _useAccount = true;
+            _accountCtrl.text = c.value;
+          } else if (c.field == FilterField.hasAttachments) {
+            _useAttachments = c.value == 'true';
+          }
+        }
+      }
     } else {
       final initialName = mail != null ? _shortenFolderName(mail.senderName) : '';
       _nameCtrl = TextEditingController(text: initialName);
@@ -124,7 +146,15 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
       conditions.add(RuleCondition(field: FilterField.hasAttachments, operator: FilterOperator.equals, value: 'true'));
     }
 
-    if (conditions.isNotEmpty) {
+    final rIdx = widget.editRuleIndex;
+    if (rIdx != null && rIdx >= 0 && rIdx < _folderRules.length) {
+      if (conditions.isEmpty) return;
+      _folderRules[rIdx] = FilterRule(
+        id: _folderRules[rIdx].id,
+        matchAll: _ruleMatchAll,
+        conditions: conditions,
+      );
+    } else if (conditions.isNotEmpty) {
       _folderRules.add(FilterRule(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         matchAll: _ruleMatchAll,
@@ -199,19 +229,25 @@ class _RuleBuilderSheetState extends State<RuleBuilderSheet> {
   @override
   Widget build(BuildContext context) {
     final isTrash = _selectedExisting?.id == 'trash';
+    final isEditingRule = widget.editRuleIndex != null;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.editFolder != null ? 'Редактирование папки' : 'Фильтр для писем', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _nameCtrl,
-              readOnly: isTrash,
+  return Padding(
+    padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isEditingRule
+                ? 'Редактирование правила'
+                : (widget.editFolder != null ? 'Редактирование папки' : 'Фильтр для писем'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _nameCtrl,
+            readOnly: isTrash || isEditingRule || widget.editFolder != null,
               onChanged: (_) {
                 if (_selectedExisting != null) {
                   setState(() {
