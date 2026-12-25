@@ -53,17 +53,25 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
   }
 
   Future<void> _loadBody() async {
-    setState(() => _loadingBody = true);
-    final data = await MailService.fetchBody(widget.accountConfig, widget.email.uid);
-    if (mounted) {
-      setState(() {
-        widget.email.cleanBody = data['text'] ?? '';
-        widget.email.rawHtml = data['html'] ?? '';
-        widget.email.isBodyLoaded = true;
-        _loadingBody = false;
-        if (_showHtml && widget.email.rawHtml.isNotEmpty) _initWebView();
-      });
+    final email = widget.email;
+    if (!email.isBodyLoaded) {
+      await StorageService.loadEmailBody(email);
     }
+    if (!email.isBodyLoaded) {
+      setState(() => _loadingBody = true);
+      final res = await MailService.fetchBody(widget.accountConfig, email.uid);
+      email.cleanBody = res['text'] ?? '';
+      email.rawHtml = res['html'] ?? '';
+      email.isBodyLoaded = true;
+      await StorageService.saveEmailBody(email);
+      if (mounted) setState(() => _loadingBody = false);
+    }
+    if (!email.isRead) {
+      email.isRead = true;
+      email.sliceTags.remove('unread');
+      MailService.setFlag(widget.accountConfig, email.uid, r'\Seen');
+    }
+    _setupHtmlController();
   }
 
   void _initWebView() {

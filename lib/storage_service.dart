@@ -218,6 +218,7 @@ static const _notifiedUidsKey = 'vip_notified_uids';
 
 static Future<bool> loadNotifyEnabled() async {
   final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
   return prefs.getBool(_notifyEnabledKey) ?? false;
 }
 
@@ -228,6 +229,7 @@ static Future<void> saveNotifyEnabled(bool enabled) async {
 
 static Future<int> loadNotifyInterval() async {
   final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
   return prefs.getInt(_notifyIntervalKey) ?? 30;
 }
 
@@ -238,6 +240,7 @@ static Future<void> saveNotifyInterval(int minutes) async {
 
 static Future<Set<String>> loadNotifiedUids() async {
   final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
   return (prefs.getStringList(_notifiedUidsKey) ?? []).toSet();
 }
 
@@ -246,4 +249,80 @@ static Future<void> saveNotifiedUids(Set<String> uids) async {
   final trimmed = uids.length > 500 ? uids.toList().sublist(uids.length - 500) : uids.toList();
   await prefs.setStringList(_notifiedUidsKey, trimmed);
 }
+static Future<Directory> _getBodiesDir() async {
+  final base = await getTemporaryDirectory();
+  final dir = Directory('${base.path}/mail_bodies');
+  if (!await dir.exists()) await dir.create(recursive: true);
+  return dir;
+}
+
+static String _bodyFileName(String account, String uid) {
+  final safeAcc = account.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+  return 'body_${safeAcc}_$uid.json';
+}
+
+static Future<void> saveEmailBody(CleanEmail email) async {
+  if (!email.isBodyLoaded) return;
+  try {
+    final dir = await _getBodiesDir();
+    final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
+    await file.writeAsString(jsonEncode({
+      'cleanBody': email.cleanBody,
+      'rawHtml': email.rawHtml,
+    }));
+  } catch (_) {}
+}
+
+static Future<bool> loadEmailBody(CleanEmail email) async {
+  try {
+    final dir = await _getBodiesDir();
+    final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
+    if (!await file.exists()) return false;
+    final map = jsonDecode(await file.readAsString());
+    email.cleanBody = map['cleanBody'] ?? '';
+    email.rawHtml = map['rawHtml'] ?? '';
+    email.isBodyLoaded = true;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+static Future<int> getCacheSizeBytes() async {
+  int total = 0;
+  try {
+    final tmp = await getTemporaryDirectory();
+    await for (final entity in tmp.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        final name = entity.uri.pathSegments.last;
+        if (name.startsWith('att_') || entity.path.contains('mail_bodies')) {
+          total += await entity.length();
+        }
+      }
+    }
+  } catch (_) {}
+  return total;
+}
+
+static Future<void> clearCache(List<CleanEmail> emails) async {
+  try {
+    final tmp = await getTemporaryDirectory();
+    await for (final entity in tmp.list(recursive: false, followLinks: false)) {
+      if (entity is File && entity.uri.pathSegments.last.startsWith('att_')) {
+        await entity.delete();
+      }
+    }
+    final bodiesDir = await _getBodiesDir();
+    if (await bodiesDir.exists()) {
+      await bodiesDir.delete(recursive: true);
+    }
+    for (final m in emails) {
+      m.cleanBody = '';
+      m.rawHtml = '';
+      m.isBodyLoaded = false;
+    }
+    await saveEmails(emails);
+  } catch (_) {}
+}
+
 }

@@ -253,13 +253,17 @@ class MailDraft {
   });
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'acc': accountEmail,
-        'to': to,
+        'uid': uid,
+        'acc': account,
+        'sName': senderName,
+        'sMail': senderEmail,
         'subj': subject,
-        'body': body,
-        'atts': attachmentPaths,
-        'updated': updatedAt.toIso8601String(),
+        'date': date.toIso8601String(),
+        'att': attachments,
+        'read': isRead,
+        'loaded': isBodyLoaded,
+        'folderId': folderId,
+        'slices': sliceTags.toList(),
       };
 
   factory MailDraft.fromJson(Map<String, dynamic> j) => MailDraft(

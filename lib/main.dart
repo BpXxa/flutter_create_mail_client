@@ -678,6 +678,10 @@ class _InboxScreenState extends State<InboxScreen> {
           onOpenAccounts: _openAccounts,
           onOpenRules: _openRulesEditor,
           onOpenMenuTree: _openMenuEditor,
+          onClearCache: () async {
+            await StorageService.clearCache(_allEmails);
+            if (mounted) setState(() {});
+          },
         ),
       ),
     );

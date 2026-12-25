@@ -104,13 +104,16 @@ class RuleEngine {
       _ => '',
     };
     if (cond.operator == FilterOperator.regex) {
-      final pattern = cond.value.startsWith('*') ? '.${cond.value}' : cond.value;
+      final raw = cond.value.trim();
+      final pattern = raw.startsWith('*') ? '.${raw}' : raw;
       try {
         if (!RegExp(pattern, caseSensitive: false).hasMatch(target)) return 0;
-        final hasWildcard = cond.value.contains('*') || cond.value.contains('.*');
-        return (hasWildcard ? 5 : 10) + cond.value.replaceAll('*', '').length;
+        final hasWildcard = raw.contains('*') || raw.contains('.*');
+        return (hasWildcard ? 5 : 10) + raw.replaceAll('*', '').length;
       } catch (_) {
-        return 0;
+        final plain = raw.replaceAll('*', '').toLowerCase();
+        if (plain.isEmpty || !target.toLowerCase().contains(plain)) return 0;
+        return 3 + plain.length;
       }
     }
     final tLow = target.toLowerCase();
@@ -123,4 +126,3 @@ class RuleEngine {
     };
   }
 }
-

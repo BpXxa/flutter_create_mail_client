@@ -331,8 +331,9 @@ class MailService {
     int? attachmentIndex,
   }) async {
     final dir = await getTemporaryDirectory();
+    final safeAcc = cfg.email.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final cachedFile = File('${dir.path}/att_${uid}_$safeName');
+    final cachedFile = File('${dir.path}/att_${safeAcc}_${uid}_$safeName');
     if (await cachedFile.exists() && await cachedFile.length() > 0) {
       return cachedFile.path;
     }

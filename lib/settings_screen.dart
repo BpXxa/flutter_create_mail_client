@@ -9,6 +9,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback onOpenAccounts;
   final VoidCallback onOpenRules;
   final VoidCallback onOpenMenuTree;
+  final Future<void> Function()? onClearCache;
 
   const SettingsScreen({
     super.key,
@@ -18,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
     required this.onOpenAccounts,
     required this.onOpenRules,
     required this.onOpenMenuTree,
+    this.onClearCache,
   });
 
   @override
@@ -27,7 +29,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _notifyEnabled = false;
   int _intervalMinutes = 30;
-  bool _loading = true;
+  bool _loaded = false;
+  int _cacheBytes = 0;
 
   static const Map<int, String> _intervals = {
     15: 'Каждые 15 минут',
@@ -45,15 +48,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadPrefs() async {
     final en = await StorageService.loadNotifyEnabled();
-    final iv = await StorageService.loadNotifyInterval();
+    final mins = await StorageService.loadNotifyInterval();
+    final bytes = await StorageService.getCacheSizeBytes();
     if (!mounted) return;
     setState(() {
       _notifyEnabled = en;
-      _intervalMinutes = _intervals.containsKey(iv) ? iv : 30;
-      _loading = false;
+      _intervalMinutes = _intervals.containsKey(mins) ? mins : 30;
+      _cacheBytes = bytes;
+      _loaded = true;
     });
   }
-
   Future<void> _toggleNotify(bool val) async {
     if (val) {
       final ok = await BackgroundSyncService.requestPermission();
@@ -75,7 +79,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await BackgroundSyncService.applySchedule(enabled: true, intervalMinutes: minutes);
     }
   }
+  String get _formattedCacheSize {
+    if (_cacheBytes < 1024) return '$_cacheBytes Б';
+    if (_cacheBytes < 1024 * 1024) return '${(_cacheBytes / 1024).toStringAsFixed(1)} КБ';
+    return '${(_cacheBytes / (1024 * 1024)).toStringAsFixed(1)} МБ';
+  }
 
+  Future<void> _confirmClearCache() async {
+    if (widget.onClearCache == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Очистить кэш?'),
+        content: const Text('Будут удалены сохранённые тексты писем и временные файлы просмотра. Ваши ящики, правила, контакты и список писем останутся на месте.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Очистить')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.onClearCache!();
+    final bytes = await StorageService.getCacheSizeBytes();
+    if (!mounted) return;
+    setState(() => _cacheBytes = bytes);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Кэш очищен')));
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -106,7 +135,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: widget.onOpenMenuTree,
           ),
           const Divider(height: 1),
-          if (!_loading) ...[
+          if (_loaded) ...[
             SwitchListTile(
               secondary: const Icon(Icons.notifications_active_outlined),
               title: const Text('VIP-уведомления в фоне'),
@@ -130,6 +159,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             const Divider(height: 1),
+            if (widget.onClearCache != null) ...[
+              ListTile(
+                leading: const Icon(Icons.cleaning_services_outlined),
+                title: const Text('Очистить кэш'),
+                subtitle: Text('Занято: $_formattedCacheSize (тексты писем и файлы просмотра)'),
+                onTap: _cacheBytes > 0 ? _confirmClearCache : null,
+              ),
+              const Divider(height: 1),
+            ],
           ],
         ],
       ),
