@@ -19,6 +19,45 @@ class RulesManagerScreen extends StatefulWidget {
 }
 
 class _RulesManagerScreenState extends State<RulesManagerScreen> {
+  void _renameFolder(VirtualFolder folder) {
+    final ctrl = TextEditingController(text: folder.name);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Переименовать папку'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Название папки',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () {
+              final newName = ctrl.text.trim();
+              if (newName.isEmpty) return;
+              final updated = VirtualFolder(
+                id: folder.id,
+                name: newName,
+                hideFromInbox: folder.hideFromInbox,
+                isEnabled: folder.isEnabled,
+                rules: folder.rules,
+                ttlDays: folder.ttlDays,
+              );
+              widget.onSaveFolder(updated, true);
+              setState(() {});
+              Navigator.pop(ctx);
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final slices = widget.folders.where((f) => f.id != 'all' && f.id != 'trash' && !f.hideFromInbox).toList();
@@ -90,22 +129,12 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                           Icon(isTrash ? Icons.delete_outline : Icons.folder, size: 20),
                           const SizedBox(width: 8),
                           Expanded(child: Text(folder.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined),
-                            tooltip: 'Редактировать папку и правила',
-                            onPressed: () => showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              builder: (_) => RuleBuilderSheet(
-                                editFolder: folder,
-                                onSave: (f, isUpd) {
-                                  widget.onSaveFolder(f, isUpd);
-                                  setState(() {});
-                                },
-                              ),
+                          if (!isTrash) ...[
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined),
+                              tooltip: 'Переименовать папку',
+                              onPressed: () => _renameFolder(folder),
                             ),
-                          ),
-                          if (!isTrash)
                             IconButton(
                               icon: const Icon(Icons.delete_outline, color: Colors.red),
                               tooltip: 'Удалить папку',
@@ -114,6 +143,7 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                                 setState(() {});
                               },
                             ),
+                          ],
                         ],
                       ),
                       const Divider(),
@@ -127,6 +157,18 @@ class _RulesManagerScreenState extends State<RulesManagerScreen> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text('Правило ${idx + 1}: $text', style: const TextStyle(fontSize: 13)),
+                          onTap: () => showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (_) => RuleBuilderSheet(
+                              editFolder: folder,
+                              editRuleIndex: idx,
+                              onSave: (f, isUpd) {
+                                widget.onSaveFolder(f, isUpd);
+                                setState(() {});
+                              },
+                            ),
+                          ),
                           trailing: IconButton(
                             icon: const Icon(Icons.close, size: 18),
                             tooltip: 'Удалить это правило',
