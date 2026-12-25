@@ -332,11 +332,11 @@ static Future<String> exportBackupJson() async {
   final notifyEnabled = await loadNotifyEnabled();
   final notifyInterval = await loadNotifyInterval();
 
-  final safeAccounts = accounts.map((a) {
-    final j = a.toJson();
-    j['pass'] = '';
-    j['password'] = '';
-    return j;
+  final safeAccounts = accounts.map((a) => {
+    'email': a.email,
+    'imapHost': a.imapHost,
+    'smtpHost': a.smtpHost,
+    'color': a.colorValue,
   }).toList();
 
   final payload = {
@@ -361,14 +361,19 @@ static Future<bool> importBackupJson(String rawJson) async {
     if (data['accounts'] is List) {
       final existing = await loadAccounts();
       final existingPassMap = {for (final a in existing) a.email.toLowerCase(): a.password};
-      final importedAccounts = (data['accounts'] as List).map((item) {
+      final List<MailAccountConfig> importedAccounts = [];
+      for (final item in (data['accounts'] as List)) {
         final map = Map<String, dynamic>.from(item);
-        final mail = (map['email'] ?? '').toString().toLowerCase();
-        final savedPass = existingPassMap[mail] ?? '';
-        if ((map['pass'] ?? '').toString().isEmpty) map['pass'] = savedPass;
-        if ((map['password'] ?? '').toString().isEmpty) map['password'] = savedPass;
-        return MailAccountConfig.fromJson(map);
-      }).toList();
+        final email = (map['email'] ?? '').toString().trim();
+        if (email.isEmpty) continue;
+        importedAccounts.add(MailAccountConfig(
+          email: email,
+          password: existingPassMap[email.toLowerCase()] ?? '',
+          imapHost: (map['imapHost'] ?? '').toString(),
+          smtpHost: (map['smtpHost'] ?? '').toString(),
+          colorValue: map['color'] is int ? map['color'] : kAccountColors.first,
+        ));
+      }
       await saveAccounts(importedAccounts);
     }
 
