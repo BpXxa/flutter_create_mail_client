@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
-import 'package:encrypt/encrypt.dart' as enc;
+import 'package:pointycastle/export.dart' as pc;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -391,12 +391,28 @@ static Future<void> clearCache(List<CleanEmail> emails) async {
 
 static const String _builtInBackupSecret = 'Ravenail#Desktop&Mobile_AES256_Key_2026!';
 
-static enc.Key _deriveAesKey(String? customPassword) {
+static const String _builtInBackupSecret = 'Ravenail#Desktop&Mobile_AES256_Key_2026!';
+
+static Uint8List _deriveAesKey(String? customPassword) {
   final secret = (customPassword != null && customPassword.trim().isNotEmpty)
       ? customPassword.trim()
       : _builtInBackupSecret;
   final digest = sha256.convert(utf8.encode(secret));
-  return enc.Key(Uint8List.fromList(digest.bytes));
+  return Uint8List.fromList(digest.bytes);
+}
+
+static Uint8List _aes256Cbc(Uint8List input, Uint8List key, Uint8List iv, {required bool encrypt}) {
+  final cipher = pc.PaddedBlockCipherImpl(
+    pc.PKCS7Padding(),
+    pc.CBCBlockCipher(pc.AESEngine()),
+  )..init(
+      encrypt,
+      pc.PaddedBlockCipherParameters<pc.CipherParameters, pc.CipherParameters>(
+        pc.ParametersWithIV<pc.KeyParameter>(pc.KeyParameter(key), iv),
+        null,
+      ),
+    );
+  return cipher.process(input);
 }
 
 static Future<String> exportBackupJson({String? customPassword}) async {
@@ -427,18 +443,19 @@ static Future<String> exportBackupJson({String? customPassword}) async {
     'notifyInterval': notifyInterval,
   };
 
-  final plainJson = jsonEncode(payload);
+  final plainBytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
   final key = _deriveAesKey(customPassword);
-  final iv = enc.IV.fromSecureRandom(16);
-  final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
-  final encrypted = encrypter.encrypt(plainJson, iv: iv);
+  final iv = Uint8List.fromList(
+    sha256.convert(utf8.encode('${DateTime.now().microsecondsSinceEpoch}_${plainBytes.length}')).bytes.sublist(0, 16),
+  );
+  final cipherBytes = _aes256Cbc(plainBytes, key, iv, encrypt: true);
 
   final wrapper = {
     'app': 'RavenailEncrypted',
     'v': 2,
     'custom': customPassword != null && customPassword.trim().isNotEmpty,
-    'iv': iv.base64,
-    'data': encrypted.base64,
+    'iv': base64Encode(iv),
+    'data': base64Encode(cipherBytes),
   };
   return const JsonEncoder.withIndent('  ').convert(wrapper);
 }
@@ -456,10 +473,10 @@ static Future<String> importBackupJson(String rawJson, {String? customPassword})
 
       try {
         final key = _deriveAesKey(customPassword);
-        final iv = enc.IV.fromBase64(ivBase64);
-        final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
-        final decrypted = encrypter.decrypt64(cipherBase64, iv: iv);
-        data = Map<String, dynamic>.from(jsonDecode(decrypted));
+        final iv = base64Decode(ivBase64);
+        final cipherBytes = base64Decode(cipherBase64);
+        final plainBytes = _aes256Cbc(cipherBytes, key, iv, encrypt: false);
+        data = Map<String, dynamic>.from(jsonDecode(utf8.decode(plainBytes)));
       } catch (_) {
         return 'wrong_password';
       }
