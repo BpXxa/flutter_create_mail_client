@@ -62,13 +62,16 @@ class StorageService {
 
   static Future<void> saveFolders(List<VirtualFolder> folders) async {
     final prefs = await SharedPreferences.getInstance();
-    final toSave = folders.where((f) => f.id != 'all' && (f.id != 'trash' || f.rules.isNotEmpty)).toList();
+    final toSave = folders
+        .where((f) => f.id != 'all' && (f.id != 'trash' || f.rules.isNotEmpty))
+        .toList();
     await prefs.setStringList(_fldKey, toSave.map((f) => jsonEncode(f.toJson())).toList());
   }
 
   static Future<List<VirtualFolder>> loadFolders() async {
     final prefs = await SharedPreferences.getInstance();
     final data = prefs.getStringList(_fldKey);
+    final defaultSent = VirtualFolder(id: 'sent', name: 'Отправленные', ttlDays: 30);
     final defaultUnread = VirtualFolder(id: 'unread', name: 'Непрочитанные', hideFromInbox: false);
     final defaultFiles = VirtualFolder(
       id: 'files',
@@ -84,6 +87,7 @@ class StorageService {
     final defaultTrash = VirtualFolder(id: 'trash', name: 'Корзина');
     final defaultList = [
       VirtualFolder(id: 'all', name: 'Входящие'),
+      defaultSent,
       defaultUnread,
       defaultFiles,
       defaultTrash,
@@ -92,11 +96,13 @@ class StorageService {
     if (data == null) return defaultList;
     try {
       final parsed = data.map((s) => VirtualFolder.fromJson(jsonDecode(s))).toList();
+      final savedSent = parsed.where((f) => f.id == 'sent').firstOrNull;
       final savedTrash = parsed.where((f) => f.id == 'trash').firstOrNull;
-      final custom = parsed.where((f) => f.id != 'trash').toList();
+      final custom = parsed.where((f) => f.id != 'trash' && f.id != 'sent').toList();
       final hasUnread = custom.any((f) => f.id == 'unread');
       return [
         VirtualFolder(id: 'all', name: 'Входящие'),
+        savedSent ?? defaultSent,
         if (!hasUnread) defaultUnread,
         ...custom,
         savedTrash ?? defaultTrash,
@@ -256,16 +262,25 @@ static Future<Directory> _getBodiesDir() async {
   return dir;
 }
 
-static String _bodyFileName(String account, String uid) {
-  final safeAcc = account.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-  return 'body_${safeAcc}_$uid.json';
+static String _bodyFileName(CleanEmail email) {
+  final safeAcc = email.account.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+  final prefix = email.folderId == 'sent' ? 'body_sent' : 'body';
+  return '${prefix}_${safeAcc}_${email.uid}.json';
+}
+
+static Future<void> deleteEmailBody(CleanEmail email) async {
+  try {
+    final dir = await _getBodiesDir();
+    final file = File('${dir.path}/${_bodyFileName(email)}');
+    if (await file.exists()) await file.delete();
+  } catch (_) {}
 }
 
 static Future<bool> saveEmailBody(CleanEmail email) async {
   if (email.cleanBody.isEmpty && email.rawHtml.isEmpty) return false;
   try {
     final dir = await _getBodiesDir();
-    final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
+    final file = File('${dir.path}/${_bodyFileName(email)}');
     await file.writeAsString(jsonEncode({
       'cleanBody': email.cleanBody,
       'rawHtml': email.rawHtml,
@@ -280,7 +295,7 @@ static Future<bool> saveEmailBody(CleanEmail email) async {
 static Future<bool> loadEmailBody(CleanEmail email) async {
   try {
     final dir = await _getBodiesDir();
-    final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
+    final file = File('${dir.path}/${_bodyFileName(email)}');
     if (!await file.exists()) {
       email.isBodyLoaded = false;
       return false;

@@ -16,6 +16,7 @@ class ComposeScreen extends StatefulWidget {
   final MailDraft? existingDraft;
   final Future<void> Function(MailDraft draft)? onSaveDraft;
   final Future<void> Function(String draftId)? onDeleteDraft;
+  final VoidCallback? onSent;
 
   const ComposeScreen({
     super.key,
@@ -30,6 +31,7 @@ class ComposeScreen extends StatefulWidget {
     this.existingDraft,
     this.onSaveDraft,
     this.onDeleteDraft,
+    this.onSent,
   });
 
   @override
@@ -122,6 +124,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
         await widget.onDeleteDraft!(widget.existingDraft!.id);
       }
       if (!mounted) return;
+      widget.onSent?.call();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Письмо отправлено')));
       Navigator.pop(context);
     } else {

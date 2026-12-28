@@ -66,7 +66,11 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
 
     if (!hasInMemory) {
       if (mounted) setState(() => _loadingBody = true);
-      final res = await MailService.fetchBody(widget.accountConfig, email.uid);
+      final res = await MailService.fetchBody(
+        widget.accountConfig,
+        email.uid,
+        isSent: email.folderId == 'sent',
+      );
       final text = res['text'] ?? '';
       final html = res['html'] ?? '';
 
@@ -88,6 +92,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     _initWebView();
     if (mounted) setState(() => _loadingBody = false);
   }
+
   void _initWebView() {
     final html = widget.email.rawHtml.isNotEmpty
         ? widget.email.rawHtml
@@ -134,6 +139,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
     if (lastEnd < text.length) spans.add(TextSpan(text: text.substring(lastEnd)));
     return SelectableText.rich(TextSpan(style: const TextStyle(fontSize: 16, height: 1.5), children: spans));
   }
+
   @override
   Widget build(BuildContext context) {
     final email = widget.email;
@@ -159,7 +165,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
               });
             },
           ),
-                    if (widget.onAddContact != null)
+          if (widget.onAddContact != null)
             IconButton(
               icon: const Icon(Icons.contact_page_outlined),
               tooltip: 'Сохранить в адресную книгу',
@@ -178,24 +184,25 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 }
               },
             ),
-            IconButton(
-              icon: const Icon(Icons.reply),
-              tooltip: 'Ответить',
-              onPressed: () => _openComposeReplyOrForward(isForward: false),
-            ),
-            IconButton(
-              icon: const Icon(Icons.forward),
-              tooltip: 'Переслать',
-              onPressed: () => _openComposeReplyOrForward(isForward: true),
-            ),
           IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'Удалить на сервере',
-            onPressed: () {
-              onDelete();
-              Navigator.pop(context);
-            },
+            icon: const Icon(Icons.reply),
+            tooltip: 'Ответить',
+            onPressed: () => _openComposeReplyOrForward(isForward: false),
           ),
+          IconButton(
+            icon: const Icon(Icons.forward),
+            tooltip: 'Переслать',
+            onPressed: () => _openComposeReplyOrForward(isForward: true),
+          ),
+          if (email.folderId != 'sent')
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Удалить на сервере',
+              onPressed: () {
+                onDelete();
+                Navigator.pop(context);
+              },
+            ),
         ],
       ),
       body: Padding(
@@ -205,7 +212,11 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
           children: [
             Text(email.subject, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('От: ${email.senderName} <${email.senderEmail}>'),
+            Text(
+              email.folderId == 'sent'
+                  ? '${email.senderName} <${email.senderEmail}>'
+                  : 'От: ${email.senderName} <${email.senderEmail}>',
+            ),
             Text(
               'Ящик: ${email.account} • ${email.date.toLocal().toString().substring(0, 16)}',
               style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
@@ -241,6 +252,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                         email.uid,
                         f,
                         attachmentIndex: idx,
+                        isSent: email.folderId == 'sent',
                       );
                       if (path != null) {
                         await OpenFilex.open(path);
@@ -259,6 +271,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                         email.uid,
                         f,
                         attachmentIndex: idx,
+                        isSent: email.folderId == 'sent',
                       );
                       if (path == null) {
                         if (context.mounted) {
@@ -305,6 +318,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
           email.uid,
           email.attachments[i],
           attachmentIndex: i,
+          isSent: email.folderId == 'sent',
         );
         if (path != null) attachmentPaths.add(path);
       }

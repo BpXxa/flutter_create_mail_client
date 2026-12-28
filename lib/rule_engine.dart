@@ -9,13 +9,18 @@ class RuleEngine {
     final validFolderIds = folders.map((f) => f.id).toSet();
     final trashFolder = folders.where((f) => f.id == 'trash' && f.rules.isNotEmpty).firstOrNull;
     final sortingFolders = folders
-        .where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox && f.rules.isNotEmpty)
+        .where((f) => f.id != 'all' && f.id != 'trash' && f.id != 'sent' && f.hideFromInbox && f.rules.isNotEmpty)
         .toList();
     final sliceFolders = folders
-        .where((f) => f.id != 'all' && f.id != 'trash' && !f.hideFromInbox && f.rules.isNotEmpty)
+        .where((f) => f.id != 'all' && f.id != 'trash' && f.id != 'sent' && !f.hideFromInbox && f.rules.isNotEmpty)
         .toList();
 
     for (final email in emails) {
+      if (email.folderId == 'sent') {
+        email.sliceTags.clear();
+        continue;
+      }
+
       // 1. Если папка письма удалена или её фильтр отредактирован — возвращаем во Входящие ('all') для перепроверки
       if (!validFolderIds.contains(email.folderId) ||
           (recheckFolderId != null && email.folderId == recheckFolderId)) {
@@ -34,7 +39,6 @@ class RuleEngine {
           }
         }
       }
-
       // 3. Неприкосновенность назначенной папки: если письмо уже не во 'all' — не трогаем
       if (email.folderId != 'all') continue;
 

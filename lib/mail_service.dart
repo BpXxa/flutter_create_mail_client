@@ -160,15 +160,108 @@ class MailService {
       print('Ошибка пакетного удаления: $e');
     }
   }
+  static Future<Mailbox?> _selectSentMailbox(ImapClient client) async {
+    final boxes = await client.listMailboxes(recursive: true);
+    for (final b in boxes) {
+      if (b.flags.contains(MailboxFlag.sent)) {
+        return await client.selectMailbox(b);
+      }
+    }
+    const candidates = {'sent', 'sent items', 'sent messages', 'отправленные', '[gmail]/sent mail'};
+    for (final b in boxes) {
+      final lowName = b.name.toLowerCase();
+      final lowPath = b.path.toLowerCase();
+      if (candidates.contains(lowName) || candidates.contains(lowPath)) {
+        return await client.selectMailbox(b);
+      }
+    }
+    return null;
+  }
 
+  static Future<List<CleanEmail>> syncSentDelta(
+    MailAccountConfig cfg,
+    Set<String> knownSentUids, {
+    int daysBack = 30,
+  }) async {
+    final client = ImapClient(isLogEnabled: false);
+    final List<CleanEmail> newSent = [];
+    final safeDays = daysBack > 0 ? daysBack : 30;
+    final cutoff = DateTime.now().subtract(Duration(days: safeDays));
+
+    try {
+      await client.connectToServer(cfg.imapHost, 993, isSecure: true);
+      await client.login(cfg.email, cfg.password);
+      final mailbox = await _selectSentMailbox(client);
+
+      if (mailbox != null && mailbox.messagesExists > 0) {
+        final flagsRes = await client.fetchRecentMessages(
+          messageCount: 150,
+          criteria: '(UID ENVELOPE)',
+        );
+
+        final List<int> missingUids = [];
+        for (final msg in flagsRes.messages) {
+          final uidStr = msg.uid.toString();
+          final msgDate = msg.decodeDate();
+          if (msgDate != null && msgDate.isBefore(cutoff)) continue;
+          if (!knownSentUids.contains(uidStr) && msg.uid != null) {
+            missingUids.add(msg.uid!);
+          }
+        }
+
+        if (missingUids.isNotEmpty) {
+          final seq = MessageSequence.fromIds(missingUids);
+          final headersRes = await client.uidFetchMessages(seq, '(UID ENVELOPE BODYSTRUCTURE)');
+          for (final msg in headersRes.messages) {
+            final msgDate = msg.decodeDate() ?? DateTime.now();
+            if (msgDate.isBefore(cutoff)) continue;
+
+            final files = msg.findContentInfo(disposition: ContentDisposition.attachment)
+                .map((info) => info.fileName ?? 'file')
+                .toList();
+            final toAddr = msg.to?.isNotEmpty == true ? msg.to!.first : null;
+            final toEmail = toAddr?.email ?? '';
+            final toName = (toAddr?.personalName ?? '').trim().isNotEmpty
+                ? toAddr!.personalName!.trim()
+                : (toEmail.isNotEmpty ? toEmail : 'Без получателя');
+
+            newSent.add(CleanEmail(
+              uid: msg.uid.toString(),
+              account: cfg.email,
+              senderName: 'Кому: $toName',
+              senderEmail: toEmail,
+              subject: msg.decodeSubject() ?? '(Без темы)',
+              date: msgDate,
+              attachments: files,
+              isRead: true,
+              folderId: 'sent',
+            ));
+          }
+        }
+      }
+      await client.logout();
+    } catch (e) {
+      try { await client.logout(); } catch (_) {}
+      print('Ошибка синхронизации Отправленных: $e');
+    }
+    return newSent;
+  }
 
   // 2. Скачиваем и очищаем текст конкретного письма только при открытии
-  static Future<Map<String, String>> fetchBody(MailAccountConfig cfg, String uid) async {
+  static Future<Map<String, String>> fetchBody(MailAccountConfig cfg, String uid, {bool isSent = false}) async {
     final client = ImapClient(isLogEnabled: false);
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
       await client.login(cfg.email, cfg.password);
-      await client.selectInbox();
+      if (isSent) {
+        final sentBox = await _selectSentMailbox(client);
+        if (sentBox == null) {
+          await client.logout();
+          return {'text': '(Папка Отправленные не найдена)', 'html': ''};
+        }
+      } else {
+        await client.selectInbox();
+      }
 
       final seq = MessageSequence.fromId(int.parse(uid));
       final res = await client.uidFetchMessages(seq, 'BODY.PEEK[]');
@@ -315,9 +408,31 @@ class MailService {
         ..to = [MailAddress('', to)]
         ..subject = subject;
 
-      await client.sendMessage(builder.buildMimeMessage());
-      await client.quit();
-      return true;
+        final mimeMsg = builder.buildMimeMessage();
+        await client.sendMessage(mimeMsg);
+        await client.quit();
+
+        final host = cfg.imapHost.toLowerCase();
+        final autoSaves = host.contains('yandex') ||
+            host.contains('gmail') ||
+            host.contains('mail.ru') ||
+            host.contains('outlook') ||
+            host.contains('office365');
+        if (!autoSaves) {
+          final imap = ImapClient(isLogEnabled: false);
+          try {
+            await imap.connectToServer(cfg.imapHost, 993, isSecure: true);
+            await imap.login(cfg.email, cfg.password);
+            final sentBox = await _selectSentMailbox(imap);
+            if (sentBox != null) {
+              await imap.appendMessage(mimeMsg, flags: [r'\Seen'], targetMailbox: sentBox);
+            }
+            await imap.logout();
+          } catch (_) {
+            try { await imap.logout(); } catch (_) {}
+          }
+        }
+        return true;
     } catch (e) {
       print('Ошибка отправки SMTP: $e');
       return false;
@@ -329,11 +444,13 @@ class MailService {
     String uid,
     String fileName, {
     int? attachmentIndex,
+    bool isSent = false,
   }) async {
     final dir = await getTemporaryDirectory();
     final safeAcc = cfg.email.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final cachedFile = File('${dir.path}/att_${safeAcc}_${uid}_$safeName');
+    final prefix = isSent ? 'att_sent' : 'att';
+    final cachedFile = File('${dir.path}/${prefix}_${safeAcc}_${uid}_$safeName');
     if (await cachedFile.exists() && await cachedFile.length() > 0) {
       return cachedFile.path;
     }
@@ -342,7 +459,15 @@ class MailService {
     try {
       await client.connectToServer(cfg.imapHost, 993, isSecure: true);
       await client.login(cfg.email, cfg.password);
-      await client.selectInbox();
+      if (isSent) {
+        final sentBox = await _selectSentMailbox(client);
+        if (sentBox == null) {
+          await client.logout();
+          return null;
+        }
+      } else {
+        await client.selectInbox();
+      }
 
       final seq = MessageSequence.fromId(int.parse(uid));
       final fetchRes = await client.uidFetchMessages(seq, 'BODY.PEEK[]');

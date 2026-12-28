@@ -171,27 +171,43 @@ class _InboxScreenState extends State<InboxScreen> {
     _searchCtrl.dispose();
     super.dispose();
   }
-    bool _applyFolderTtl(List<CleanEmail> emails, List<VirtualFolder> folders) {
+  bool _applyFolderTtl(List<CleanEmail> emails, List<VirtualFolder> folders) {
     final now = DateTime.now();
+    final sentFolder = folders.where((f) => f.id == 'sent').firstOrNull;
+    final sentTtl = sentFolder?.ttlDays ?? 30;
+
+    bool changed = false;
+    if (sentTtl > 0) {
+      final expiredSent = emails
+          .where((m) => m.folderId == 'sent' && now.difference(m.date).inDays >= sentTtl)
+          .toList();
+      if (expiredSent.isNotEmpty) {
+        for (final m in expiredSent) {
+          StorageService.deleteEmailBody(m);
+        }
+        emails.removeWhere((m) => expiredSent.contains(m));
+        changed = true;
+      }
+    }
+
     final ttlMap = <String, int>{};
     for (final f in folders) {
-      if (f.ttlDays > 0 && f.id != 'all' && f.id != 'trash') {
+      if (f.ttlDays > 0 && f.id != 'all' && f.id != 'trash' && f.id != 'sent') {
         ttlMap[f.id] = f.ttlDays;
       }
     }
-    if (ttlMap.isEmpty) return false;
+    if (ttlMap.isEmpty) return changed;
 
-    bool moved = false;
     for (final m in emails) {
       final ttl = ttlMap[m.folderId];
       if (ttl != null && now.difference(m.date).inDays >= ttl) {
         m.folderId = 'trash';
         m.sliceTags.clear();
         _deletedUids.add('${m.account}_${m.uid}');
-        moved = true;
+        changed = true;
       }
     }
-    return moved;
+    return changed;
   }
   Future<void> _initData() async {
     final accs = await StorageService.loadAccounts();
@@ -259,6 +275,33 @@ class _InboxScreenState extends State<InboxScreen> {
     await StorageService.saveContacts(_contacts);
     return true;
   }
+  Future<void> _syncSent() async {
+    if (_accounts.isEmpty) return;
+    final sentFolder = _folders.where((f) => f.id == 'sent').firstOrNull;
+    final days = (sentFolder != null && sentFolder.ttlDays > 0) ? sentFolder.ttlDays : 30;
+    bool added = false;
+
+    for (final acc in _accounts) {
+      final knownSentUids = _allEmails
+          .where((e) => e.account == acc.email && e.folderId == 'sent')
+          .map((e) => e.uid)
+          .toSet();
+      final fresh = await MailService.syncSentDelta(acc, knownSentUids, daysBack: days);
+      if (fresh.isNotEmpty) {
+        _allEmails.addAll(fresh);
+        added = true;
+      }
+    }
+
+    if (added && mounted) {
+      _applyFolderTtl(_allEmails, _folders);
+      _allEmails.sort((a, b) => b.date.compareTo(a.date));
+      _senderOrder.clear();
+      setState(() {});
+      await StorageService.saveEmails(_allEmails);
+    }
+  }
+
   void _openCompose() {
     if (_accounts.isEmpty) {
       _openAccounts();
@@ -272,6 +315,11 @@ class _InboxScreenState extends State<InboxScreen> {
           savedContacts: _contacts,
           historyContacts: _historyContacts,
           onSaveDraft: _saveDraft,
+          onSent: () {
+            Future.delayed(const Duration(seconds: 2), () {
+              if (mounted) _syncSent();
+            });
+          },
         ),
       ),
     );
@@ -332,7 +380,19 @@ class _InboxScreenState extends State<InboxScreen> {
           changed = true;
         }
       }
-
+      final sentFolder = _folders.where((f) => f.id == 'sent').firstOrNull;
+      final sentDays = (sentFolder != null && sentFolder.ttlDays > 0) ? sentFolder.ttlDays : 30;
+      for (final acc in _accounts) {
+        final knownSentUids = _allEmails
+            .where((e) => e.account == acc.email && e.folderId == 'sent')
+            .map((e) => e.uid)
+            .toSet();
+        final newSent = await MailService.syncSentDelta(acc, knownSentUids, daysBack: sentDays);
+        if (newSent.isNotEmpty) {
+          _allEmails.addAll(newSent);
+          changed = true;
+        }
+      }
       if (changed) {
         _applyFolderTtl(_allEmails, _folders);
         _allEmails.sort((a, b) => b.date.compareTo(a.date));
@@ -477,6 +537,7 @@ class _InboxScreenState extends State<InboxScreen> {
               StorageService.saveFolders(_folders);
               StorageService.saveDeletedUids(_deletedUids);
               StorageService.saveEmails(_allEmails);
+              if (folder.id == 'sent') _syncSent();
             },
             child: const Text('Сохранить'),
           ),
@@ -485,60 +546,63 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
-  void _showFolderActions(int index) {
-    final folder = _folders[index];
-    final isInbox = folder.id == 'all';
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(folder.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.done_all),
-              title: const Text('Прочитать всё'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _markFolderRead(folder);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('Создать папку'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showNewFolderDialog();
-              },
-            ),
-            if (!isInbox) ...[
+    void _showFolderActions(int index) {
+      final folder = _folders[index];
+      final isInbox = folder.id == 'all';
+      final isSent = folder.id == 'sent';
+      showModalBottomSheet(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(folder.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              const Divider(height: 1),
+              if (!isSent)
+                ListTile(
+                  leading: const Icon(Icons.done_all),
+                  title: const Text('Прочитать всё'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _markFolderRead(folder);
+                  },
+                ),
               ListTile(
-                leading: const Icon(Icons.auto_delete_outlined),
-                title: const Text('Срок жизни писем'),
-                subtitle: Text(folder.ttlDays > 0 ? '${folder.ttlDays} дн.' : 'Бессрочно'),
+                leading: const Icon(Icons.create_new_folder_outlined),
+                title: const Text('Создать папку'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _showFolderTtlDialog(index);
+                  _showNewFolderDialog();
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text('Удалить папку', style: TextStyle(color: Colors.red)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDeleteFolder(index);
-                },
-              ),
+              if (!isInbox) ...[
+                ListTile(
+                  leading: const Icon(Icons.auto_delete_outlined),
+                  title: const Text('Срок жизни писем'),
+                  subtitle: Text(folder.ttlDays > 0 ? '${folder.ttlDays} дн.' : 'Бессрочно'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showFolderTtlDialog(index);
+                  },
+                ),
+                if (!isSent)
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline, color: Colors.red),
+                    title: const Text('Удалить папку', style: TextStyle(color: Colors.red)),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _confirmDeleteFolder(index);
+                    },
+                  ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
-    );
-  }
+      );
+    }
 
   void _confirmDeleteFolder(int index) {
     final folder = _folders[index];
@@ -676,7 +740,7 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   void _openSettings() {
-    final rulesCount = _folders.where((f) => f.id != 'all' && f.rules.isNotEmpty).length;
+    final rulesCount = _folders.where((f) => f.id != 'all' && f.id != 'sent' && f.rules.isNotEmpty).length;
     final vipCount = _contacts.where((c) => c.notify).length;
     Navigator.push(
       context,
@@ -822,6 +886,7 @@ class _InboxScreenState extends State<InboxScreen> {
   }
   Widget _buildDrawer() {
     final inboxIdx = _folders.indexWhere((f) => f.id == 'all');
+    final sentIdx = _folders.indexWhere((f) => f.id == 'sent');
     final trashIdx = _folders.indexWhere((f) => f.id == 'trash');
     final hidingMap = <String, int>{};
     final tagIndices = <int>[];
@@ -844,7 +909,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
     for (int i = 0; i < _folders.length; i++) {
       final f = _folders[i];
-      if (f.id == 'all' || f.id == 'trash') continue;
+      if (f.id == 'all' || f.id == 'trash' || f.id == 'sent') continue;
       if (f.hideFromInbox) {
         hidingMap[f.id] = i;
       } else if (f.isEnabled) {
@@ -859,6 +924,11 @@ class _InboxScreenState extends State<InboxScreen> {
           inboxIdx,
           totalCount: totalByFolder['all'] ?? 0,
           unreadCount: unreadByFolder['all'] ?? 0,
+        ),
+      if (sentIdx != -1)
+        _buildDrawerFolderTile(
+          sentIdx,
+          totalCount: totalByFolder['sent'] ?? 0,
         ),
     ];
 
@@ -991,7 +1061,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final targetFolders = [
       ..._folders.where((f) => f.id == 'all'),
       ..._folders.where((f) => f.id == 'trash'),
-      ..._folders.where((f) => f.id != 'all' && f.id != 'trash' && f.hideFromInbox),
+      ..._folders.where((f) => f.id != 'all' && f.id != 'trash' && f.id != 'sent' && f.hideFromInbox),
     ];
     final currentSingleId = emailsToMove.length == 1 ? emailsToMove.first.folderId : null;
 
@@ -1119,6 +1189,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final IconData icon;
     if (f.id == 'trash') {
       icon = Icons.delete_outline;
+    } else if (f.id == 'sent') {
+      icon = isSelected ? Icons.send : Icons.send_outlined;
     } else if (f.id == 'all') {
       icon = isSelected ? Icons.inbox : Icons.inbox_outlined;
     } else if (f.id == 'unread') {
@@ -1311,7 +1383,7 @@ class _InboxScreenState extends State<InboxScreen> {
       trailing: isTrash
           ? IconButton(icon: const Icon(Icons.restore_from_trash), onPressed: () => _restoreFromTrash(email))
           : null,
-      onLongPress: isTrash ? null : () => _showEmailActions(email),
+          onLongPress: (isTrash || email.folderId == 'sent') ? null : () => _showEmailActions(email),
       onTap: () {
         if (accCfg == null) return;
         if (isUnread) {
@@ -1337,7 +1409,7 @@ class _InboxScreenState extends State<InboxScreen> {
       },
     );
 
-    if (isTrash) return tile;
+    if (isTrash || email.folderId == 'sent') return tile;
 
     return Dismissible(
       key: Key('${email.account}_${email.uid}'),
