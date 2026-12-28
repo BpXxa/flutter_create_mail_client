@@ -925,11 +925,6 @@ class _InboxScreenState extends State<InboxScreen> {
           totalCount: totalByFolder['all'] ?? 0,
           unreadCount: unreadByFolder['all'] ?? 0,
         ),
-      if (sentIdx != -1)
-        _buildDrawerFolderTile(
-          sentIdx,
-          totalCount: totalByFolder['sent'] ?? 0,
-        ),
     ];
 
     for (final node in _menuTree) {
@@ -995,6 +990,11 @@ class _InboxScreenState extends State<InboxScreen> {
               ),
             ),
             const Divider(),
+            if (sentIdx != -1)
+              _buildDrawerFolderTile(
+                sentIdx,
+                totalCount: totalByFolder['sent'] ?? 0,
+              ),
             ListTile(
               leading: const Icon(Icons.drafts_outlined),
               title: Text('Черновики (${_drafts.length})'),
