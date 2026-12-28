@@ -73,7 +73,18 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isSearching = false;
   bool _searchEverywhere = false;
   final TextEditingController _searchCtrl = TextEditingController();
-
+  Future<void> _preloadCachedBodiesForSearch() async {
+    bool updated = false;
+    for (final m in _allEmails) {
+      if (m.isBodyLoaded && m.cleanBody.isEmpty) {
+        final ok = await StorageService.loadEmailBody(m);
+        if (ok) updated = true;
+      }
+    }
+    if (updated && mounted && _isSearching) {
+      setState(() {});
+    }
+  }
   List<CleanEmail> _applySearchFilter(List<CleanEmail> source) {
     final q = _searchCtrl.text.trim().toLowerCase();
     if (!_isSearching || q.isEmpty) return source;
@@ -729,7 +740,10 @@ class _InboxScreenState extends State<InboxScreen> {
             IconButton(
               icon: const Icon(Icons.search),
               tooltip: 'Поиск',
-              onPressed: () => setState(() => _isSearching = true),
+              onPressed: () {
+                setState(() => _isSearching = true);
+                _preloadCachedBodiesForSearch();
+              },
             ),
             IconButton(
               icon: Icon(_groupBySender ? Icons.sort : Icons.people_alt_outlined),

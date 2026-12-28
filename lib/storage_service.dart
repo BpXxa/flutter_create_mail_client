@@ -250,7 +250,7 @@ static Future<void> saveNotifiedUids(Set<String> uids) async {
   await prefs.setStringList(_notifiedUidsKey, trimmed);
 }
 static Future<Directory> _getBodiesDir() async {
-  final base = await getTemporaryDirectory();
+  final base = await getApplicationDocumentsDirectory();
   final dir = Directory('${base.path}/mail_bodies');
   if (!await dir.exists()) await dir.create(recursive: true);
   return dir;
@@ -261,8 +261,8 @@ static String _bodyFileName(String account, String uid) {
   return 'body_${safeAcc}_$uid.json';
 }
 
-static Future<void> saveEmailBody(CleanEmail email) async {
-  if (!email.isBodyLoaded) return;
+static Future<bool> saveEmailBody(CleanEmail email) async {
+  if (email.cleanBody.isEmpty && email.rawHtml.isEmpty) return false;
   try {
     final dir = await _getBodiesDir();
     final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
@@ -270,17 +270,30 @@ static Future<void> saveEmailBody(CleanEmail email) async {
       'cleanBody': email.cleanBody,
       'rawHtml': email.rawHtml,
     }));
-  } catch (_) {}
+    email.isBodyLoaded = true;
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 static Future<bool> loadEmailBody(CleanEmail email) async {
   try {
     final dir = await _getBodiesDir();
     final file = File('${dir.path}/${_bodyFileName(email.account, email.uid)}');
-    if (!await file.exists()) return false;
+    if (!await file.exists()) {
+      email.isBodyLoaded = false;
+      return false;
+    }
     final map = jsonDecode(await file.readAsString());
-    email.cleanBody = map['cleanBody'] ?? '';
-    email.rawHtml = map['rawHtml'] ?? '';
+    final text = (map['cleanBody'] ?? '').toString();
+    final html = (map['rawHtml'] ?? '').toString();
+    if (text.isEmpty && html.isEmpty) {
+      email.isBodyLoaded = false;
+      return false;
+    }
+    email.cleanBody = text;
+    email.rawHtml = html;
     email.isBodyLoaded = true;
     return true;
   } catch (_) {
@@ -292,12 +305,15 @@ static Future<int> getCacheSizeBytes() async {
   int total = 0;
   try {
     final tmp = await getTemporaryDirectory();
-    await for (final entity in tmp.list(recursive: true, followLinks: false)) {
-      if (entity is File) {
-        final name = entity.uri.pathSegments.last;
-        if (name.startsWith('att_') || entity.path.contains('mail_bodies')) {
-          total += await entity.length();
-        }
+    await for (final entity in tmp.list(recursive: false, followLinks: false)) {
+      if (entity is File && entity.uri.pathSegments.last.startsWith('att_')) {
+        total += await entity.length();
+      }
+    }
+    final bodiesDir = await _getBodiesDir();
+    if (await bodiesDir.exists()) {
+      await for (final entity in bodiesDir.list(recursive: false, followLinks: false)) {
+        if (entity is File) total += await entity.length();
       }
     }
   } catch (_) {}
@@ -324,6 +340,7 @@ static Future<void> clearCache(List<CleanEmail> emails) async {
     await saveEmails(emails);
   } catch (_) {}
 }
+
 static Future<String> exportBackupJson() async {
   final accounts = await loadAccounts();
   final folders = await loadFolders();

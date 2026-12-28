@@ -48,29 +48,43 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.email.isBodyLoaded || (widget.email.rawHtml.isEmpty && _showHtml)) {
+    final hasInMemory = widget.email.cleanBody.isNotEmpty || widget.email.rawHtml.isNotEmpty;
+    if (!hasInMemory || (widget.email.rawHtml.isEmpty && _showHtml)) {
       _loadBody();
+    } else if (_showHtml) {
+      _initWebView();
     }
   }
 
   Future<void> _loadBody() async {
     final email = widget.email;
-    if (!email.isBodyLoaded) {
-      await StorageService.loadEmailBody(email);
+    bool hasInMemory = email.cleanBody.isNotEmpty || email.rawHtml.isNotEmpty;
+
+    if (!hasInMemory) {
+      hasInMemory = await StorageService.loadEmailBody(email);
     }
-    if (!email.isBodyLoaded) {
-      setState(() => _loadingBody = true);
+
+    if (!hasInMemory) {
+      if (mounted) setState(() => _loadingBody = true);
       final res = await MailService.fetchBody(widget.accountConfig, email.uid);
-      email.cleanBody = res['text'] ?? '';
-      email.rawHtml = res['html'] ?? '';
-      email.isBodyLoaded = true;
-      await StorageService.saveEmailBody(email);
+      final text = res['text'] ?? '';
+      final html = res['html'] ?? '';
+
+      email.cleanBody = text;
+      email.rawHtml = html;
+
+      final isError = text.startsWith('Ошибка загрузки текста:') || text == '(Письмо не найдено)';
+      if (!isError && (text.isNotEmpty || html.isNotEmpty)) {
+        await StorageService.saveEmailBody(email);
+      }
     }
+
     if (!email.isRead) {
       email.isRead = true;
       email.sliceTags.remove('unread');
       MailService.setFlag(widget.accountConfig, email.uid, r'\Seen');
     }
+
     _initWebView();
     if (mounted) setState(() => _loadingBody = false);
   }
