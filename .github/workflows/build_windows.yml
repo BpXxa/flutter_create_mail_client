@@ -18,7 +18,7 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - run: flutter create --platforms=windows .
+      - run: flutter create --platforms=windows,android .
       - name: Set Windows App Title to Ravenail
         shell: pwsh
         run: |
