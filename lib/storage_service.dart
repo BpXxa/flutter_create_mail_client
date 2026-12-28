@@ -391,8 +391,6 @@ static Future<void> clearCache(List<CleanEmail> emails) async {
 
 static const String _builtInBackupSecret = 'Ravenail#Desktop&Mobile_AES256_Key_2026!';
 
-static const String _builtInBackupSecret = 'Ravenail#Desktop&Mobile_AES256_Key_2026!';
-
 static Uint8List _deriveAesKey(String? customPassword) {
   final secret = (customPassword != null && customPassword.trim().isNotEmpty)
       ? customPassword.trim()
