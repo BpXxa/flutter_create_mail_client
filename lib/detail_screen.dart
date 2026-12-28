@@ -117,7 +117,17 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
       )
       ..loadHtmlString(wrappedHtml);
   }
-
+  Future<void> _openHtmlInBrowser() async {
+    final html = widget.email.rawHtml.isNotEmpty
+        ? widget.email.rawHtml
+        : '<pre style="font-size:16px;white-space:pre-wrap;">${widget.email.cleanBody}</pre>';
+    final wrappedHtml =
+        '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body>$html</body></html>';
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/preview_${widget.email.uid}.html');
+    await file.writeAsString(wrappedHtml);
+    await launchUrl(Uri.file(file.path), mode: LaunchMode.externalApplication);
+  }
   Widget _buildClickableText(String text) {
     final urlRegExp = RegExp(r'(https?://[^\s]+)');
     final matches = urlRegExp.allMatches(text);
@@ -152,7 +162,14 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
           IconButton(
             icon: Icon(_showHtml ? Icons.text_snippet_outlined : Icons.language),
             tooltip: _showHtml ? 'Чистый текст' : 'Показать оригинал (HTML)',
-            onPressed: () {
+            onPressed: () async {
+              if (!Platform.isAndroid && !Platform.isIOS) {
+                if (widget.email.rawHtml.isEmpty) {
+                  await _loadBody();
+                }
+                await _openHtmlInBrowser();
+                return;
+              }
               setState(() {
                 _showHtml = !_showHtml;
                 if (_showHtml) {
@@ -254,8 +271,13 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                         attachmentIndex: idx,
                         isSent: email.folderId == 'sent',
                       );
-                      if (path != null) {
-                        await OpenFilex.open(path);
+                        if (path != null) {
+                          if (Platform.isAndroid || Platform.isIOS) {
+                            await OpenFilex.open(path);
+                          } else {
+                            await launchUrl(Uri.file(path), mode: LaunchMode.externalApplication);
+                          }
+                        } else if (context.mounted) {
                       } else if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Не удалось получить файл')),

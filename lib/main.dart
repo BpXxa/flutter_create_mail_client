@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
 import 'models.dart';
 import 'rule_engine.dart';
 import 'mail_service.dart';
@@ -18,7 +19,9 @@ import 'background_sync.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
+  if (Platform.isAndroid || Platform.isIOS) {
+    await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
+  }
   runApp(const CleanMailApp());
 }
 
