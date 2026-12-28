@@ -1,5 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
+import 'package:encrypt/encrypt.dart' as enc;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'mail_service.dart';
@@ -10,11 +14,31 @@ class StorageService {
   static const _fldKey = 'saved_folders';
   static const _delKey = 'deleted_uids';
 
+  static const _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+
+  static String _passStorageKey(String email) => 'acc_pass_${email.trim().toLowerCase()}';
+
   static Future<void> saveAccounts(List<MailAccountConfig> list) async {
     final prefs = await SharedPreferences.getInstance();
+    final activeKeys = <String>{};
+
+    for (final a in list) {
+      final k = _passStorageKey(a.email);
+      activeKeys.add(k);
+      await _secureStorage.write(key: k, value: a.password);
+    }
+
+    final allSecure = await _secureStorage.readAll();
+    for (final existingKey in allSecure.keys) {
+      if (existingKey.startsWith('acc_pass_') && !activeKeys.contains(existingKey)) {
+        await _secureStorage.delete(key: existingKey);
+      }
+    }
+
     final data = list.map((a) => jsonEncode({
       'email': a.email,
-      'pass': a.password,
       'imap': a.imapHost,
       'smtp': a.smtpHost,
       'color': a.colorValue,
@@ -30,16 +54,25 @@ class StorageService {
 
     for (final s in data) {
       final m = jsonDecode(s);
+      final email = (m['email'] ?? '').toString();
       int? c = m['color'] as int?;
       if (c == null) {
         c = pickDefaultAccountColor(result.map((a) => a.colorValue));
         needsSave = true;
       }
+
+      String pass = await _secureStorage.read(key: _passStorageKey(email)) ?? '';
+      final legacyPass = (m['pass'] ?? '').toString();
+      if (pass.isEmpty && legacyPass.isNotEmpty) {
+        pass = legacyPass;
+        needsSave = true;
+      }
+
       result.add(MailAccountConfig(
-        email: m['email'],
-        password: m['pass'],
-        imapHost: m['imap'],
-        smtpHost: m['smtp'],
+        email: email,
+        password: pass,
+        imapHost: m['imap'] ?? '',
+        smtpHost: m['smtp'] ?? '',
         colorValue: c,
       ));
     }
@@ -356,7 +389,17 @@ static Future<void> clearCache(List<CleanEmail> emails) async {
   } catch (_) {}
 }
 
-static Future<String> exportBackupJson() async {
+static const String _builtInBackupSecret = 'Ravenail#Desktop&Mobile_AES256_Key_2026!';
+
+static enc.Key _deriveAesKey(String? customPassword) {
+  final secret = (customPassword != null && customPassword.trim().isNotEmpty)
+      ? customPassword.trim()
+      : _builtInBackupSecret;
+  final digest = sha256.convert(utf8.encode(secret));
+  return enc.Key(Uint8List.fromList(digest.bytes));
+}
+
+static Future<String> exportBackupJson({String? customPassword}) async {
   final accounts = await loadAccounts();
   final folders = await loadFolders();
   final menuTree = await loadMenuTree();
@@ -364,8 +407,9 @@ static Future<String> exportBackupJson() async {
   final notifyEnabled = await loadNotifyEnabled();
   final notifyInterval = await loadNotifyInterval();
 
-  final safeAccounts = accounts.map((a) => {
+  final fullAccounts = accounts.map((a) => {
     'email': a.email,
+    'password': a.password,
     'imapHost': a.imapHost,
     'smtpHost': a.smtpHost,
     'color': a.colorValue,
@@ -373,22 +417,57 @@ static Future<String> exportBackupJson() async {
 
   final payload = {
     'app': 'Ravenail',
-    'version': 1,
+    'version': 2,
     'exportedAt': DateTime.now().toIso8601String(),
-    'accounts': safeAccounts,
+    'accounts': fullAccounts,
     'folders': folders.map((f) => f.toJson()).toList(),
     'menuTree': menuTree.map((n) => n.toJson()).toList(),
     'contacts': contacts.map((c) => c.toJson()).toList(),
     'notifyEnabled': notifyEnabled,
     'notifyInterval': notifyInterval,
   };
-  return const JsonEncoder.withIndent('  ').convert(payload);
+
+  final plainJson = jsonEncode(payload);
+  final key = _deriveAesKey(customPassword);
+  final iv = enc.IV.fromSecureRandom(16);
+  final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+  final encrypted = encrypter.encrypt(plainJson, iv: iv);
+
+  final wrapper = {
+    'app': 'RavenailEncrypted',
+    'v': 2,
+    'custom': customPassword != null && customPassword.trim().isNotEmpty,
+    'iv': iv.base64,
+    'data': encrypted.base64,
+  };
+  return const JsonEncoder.withIndent('  ').convert(wrapper);
 }
 
-static Future<bool> importBackupJson(String rawJson) async {
+static Future<String> importBackupJson(String rawJson, {String? customPassword}) async {
   try {
-    final Map<String, dynamic> data = jsonDecode(rawJson);
-    if (data['app'] != 'Ravenail') return false;
+    final dynamic decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) return 'invalid';
+
+    Map<String, dynamic> data;
+    if (decoded['app'] == 'RavenailEncrypted') {
+      final ivBase64 = (decoded['iv'] ?? '').toString();
+      final cipherBase64 = (decoded['data'] ?? '').toString();
+      if (ivBase64.isEmpty || cipherBase64.isEmpty) return 'invalid';
+
+      try {
+        final key = _deriveAesKey(customPassword);
+        final iv = enc.IV.fromBase64(ivBase64);
+        final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+        final decrypted = encrypter.decrypt64(cipherBase64, iv: iv);
+        data = Map<String, dynamic>.from(jsonDecode(decrypted));
+      } catch (_) {
+        return 'wrong_password';
+      }
+    } else {
+      data = decoded;
+    }
+
+    if (data['app'] != 'Ravenail') return 'invalid';
 
     if (data['accounts'] is List) {
       final existing = await loadAccounts();
@@ -398,9 +477,13 @@ static Future<bool> importBackupJson(String rawJson) async {
         final map = Map<String, dynamic>.from(item);
         final email = (map['email'] ?? '').toString().trim();
         if (email.isEmpty) continue;
+        final backupPass = (map['password'] ?? '').toString();
+        final resolvedPass = backupPass.isNotEmpty
+            ? backupPass
+            : (existingPassMap[email.toLowerCase()] ?? '');
         importedAccounts.add(MailAccountConfig(
           email: email,
-          password: existingPassMap[email.toLowerCase()] ?? '',
+          password: resolvedPass,
           imapHost: (map['imapHost'] ?? '').toString(),
           smtpHost: (map['smtpHost'] ?? '').toString(),
           colorValue: map['color'] is int ? map['color'] : kAccountColors.first,
@@ -430,10 +513,10 @@ static Future<bool> importBackupJson(String rawJson) async {
     if (data['notifyInterval'] is int) {
       await saveNotifyInterval(data['notifyInterval']);
     }
-    return true;
+    return 'ok';
   } catch (e) {
     print('Ошибка импорта бэкапа: $e');
-    return false;
+    return 'invalid';
   }
 }
 

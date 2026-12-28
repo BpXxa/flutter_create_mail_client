@@ -111,52 +111,115 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _cacheBytes = bytes);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Кэш очищен')));
   }
+  Future<String?> _askBackupPassword({required bool isExport, bool retry = false}) async {
+    final ctrl = TextEditingController();
+    bool obscure = true;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(isExport ? 'Шифрование бэкапа' : 'Пароль резервной копии'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isExport
+                    ? 'Бэкап включает пароли от ящиков и всегда шифруется. Оставьте поле пустым для встроенного ключа или задайте свой пароль:'
+                    : (retry
+                        ? 'Неверный пароль. Попробуйте ввести пароль ещё раз:'
+                        : 'Этот файл защищён пользовательским паролем. Введите его для расшифровки:'),
+                style: TextStyle(color: retry ? Colors.red : null, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: isExport ? 'Свой пароль (необязательно)' : 'Пароль',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
+                    onPressed: () => setDlgState(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: Text(isExport ? 'Сохранить' : 'Расшифровать'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _exportBackup() async {
-  final jsonStr = await StorageService.exportBackupJson();
-  final dateStr = DateTime.now().toIso8601String().substring(0, 10);
-  final savedPath = await FilePicker.platform.saveFile(
-    dialogTitle: 'Сохранить резервную копию настроек',
-    fileName: 'ravenail_backup_$dateStr.json',
-    bytes: utf8.encode(jsonStr),
-  );
-  if (savedPath != null && mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Резервная копия сохранена (без паролей)')),
-    );
-  }
-}
+    final pwd = await _askBackupPassword(isExport: true);
+    if (pwd == null || !mounted) return;
 
-Future<void> _importBackup() async {
-  final res = await FilePicker.platform.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['json'],
-  );
-  final path = res?.files.single.path;
-  if (path == null) return;
-
-  final raw = await File(path).readAsString();
-  final ok = await StorageService.importBackupJson(raw);
-  if (!mounted) return;
-  if (!ok) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Неверный формат файла резервной копии')),
+    final jsonStr = await StorageService.exportBackupJson(customPassword: pwd);
+    final dateStr = DateTime.now().toIso8601String().substring(0, 10);
+    final savedPath = await FilePicker.platform.saveFile(
+      dialogTitle: 'Сохранить зашифрованную резервную копию',
+      fileName: 'ravenail_backup_$dateStr.json',
+      bytes: utf8.encode(jsonStr),
     );
-    return;
+    if (savedPath != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Зашифрованная резервная копия сохранена')),
+      );
+    }
   }
-  await _loadPrefs();
-  await BackgroundSyncService.applySchedule(
-    enabled: _notifyEnabled,
-    intervalMinutes: _intervalMinutes,
-  );
-  if (widget.onBackupRestored != null) {
-    await widget.onBackupRestored!();
+
+  Future<void> _importBackup() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    final path = res?.files.single.path;
+    if (path == null) return;
+
+    final raw = await File(path).readAsString();
+    String status = await StorageService.importBackupJson(raw);
+
+    bool retry = false;
+    while (status == 'wrong_password' && mounted) {
+      final pwd = await _askBackupPassword(isExport: false, retry: retry);
+      if (pwd == null) return;
+      status = await StorageService.importBackupJson(raw, customPassword: pwd);
+      retry = true;
+    }
+
+    if (!mounted) return;
+    if (status != 'ok') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Неверный или повреждённый файл резервной копии')),
+      );
+      return;
+    }
+
+    await _loadPrefs();
+    if (Platform.isAndroid || Platform.isIOS) {
+      await BackgroundSyncService.applySchedule(
+        enabled: _notifyEnabled,
+        intervalMinutes: _intervalMinutes,
+      );
+    }
+    if (widget.onBackupRestored != null) {
+      await widget.onBackupRestored!();
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Настройки и пароли успешно восстановлены!')),
+    );
+    Navigator.pop(context);
   }
-  if (!mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Настройки восстановлены! Проверьте пароли в Почтовых ящиках.')),
-  );
-  Navigator.pop(context);
-}
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -223,7 +286,7 @@ Future<void> _importBackup() async {
             ListTile(
               leading: const Icon(Icons.upload_file_outlined),
               title: const Text('Экспорт настроек (бэкап)'),
-              subtitle: const Text('Сохранить папки, правила и контакты в JSON (без паролей)'),
+              subtitle: const Text('Сохранить ящики с паролями, папки и контакты в зашифрованный JSON'),
               onTap: _exportBackup,
             ),
             const Divider(height: 1),
